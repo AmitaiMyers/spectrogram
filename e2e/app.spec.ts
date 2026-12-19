@@ -1,4 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
+import { displayMaxFrequency, formatHz } from "../src/render/scale";
+
+/** The browser's audio sample rate: CI machines use 44.1 or 48 kHz. */
+async function deviceRate(page: Page): Promise<number> {
+  return page.evaluate(() => new AudioContext().sampleRate);
+}
+
+/** Waits until a saved recording is drawn: its title is shown and analysis has finished. */
+async function expectSavedDrawn(page: Page): Promise<void> {
+  await expect(page.locator("#view-title")).toContainText(" s");
+  await expect(page.locator("#busy")).toBeHidden();
+  await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
+}
 
 /** Share of pixels in the spectrogram canvas that are clearly brighter than the background. */
 async function litFraction(page: Page): Promise<number> {
@@ -23,8 +36,7 @@ async function record(page: Page, milliseconds: number): Promise<void> {
   await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
   await page.getByRole("button", { name: "Stop recording" }).click();
   await expect(page.locator("#toast")).toHaveText("Saved on this phone");
-  await expect(page.locator("#busy")).toBeHidden();
-  await expect(page.locator("#view-title")).toContainText(" s");
+  await expectSavedDrawn(page);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -56,7 +68,6 @@ test("records with a live spectrogram, saves, and replays", async ({ page }) => 
   await expect(page.locator(".row-button")).toHaveCount(1);
   await expect(page.locator('.row-button[aria-current="true"]')).toHaveCount(1);
   await expect(page.locator("#readout")).toContainText("0 to 20 kHz");
-  expect(await litFraction(page)).toBeGreaterThan(0.001);
 
   await page.getByRole("button", { name: "Play" }).click();
   await expect(page.locator("#status-chip")).toHaveText("Playing");
@@ -65,9 +76,7 @@ test("records with a live spectrogram, saves, and replays", async ({ page }) => 
   await page.reload();
   await expect(page.locator(".row-button")).toHaveCount(1);
   await page.locator(".row-button").click();
-  await expect(page.locator("#busy")).toBeHidden();
-  await expect(page.locator("#view-title")).toContainText(" s");
-  expect(await litFraction(page)).toBeGreaterThan(0.001);
+  await expectSavedDrawn(page);
 
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator(".delete-button").click();
@@ -77,6 +86,7 @@ test("records with a live spectrogram, saves, and replays", async ({ page }) => 
 });
 
 test("settings change the analysis and are remembered", async ({ page }) => {
+  const rate = await deviceRate(page);
   await record(page, 1500);
   await page.getByRole("button", { name: "Settings" }).click();
   const sheet = page.getByRole("dialog", { name: "Spectrogram settings" });
@@ -85,11 +95,13 @@ test("settings change the analysis and are remembered", async ({ page }) => {
 
   await sheet.getByRole("button", { name: "Sharp pitch" }).click();
   await expect(sheet.getByRole("button", { name: "Sharp pitch" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#readout")).toContainText("5.9 Hz steps");
+  await expect(page.locator("#readout")).toContainText(`${formatHz(rate / 8192)} steps`);
   await expect(page.locator("#busy")).toBeHidden();
 
   await sheet.getByLabel("Sample rate").selectOption("2");
-  await expect(page.locator("#readout")).toContainText("24 kHz · 0 to 12 kHz · 2.9 Hz steps");
+  await expect(page.locator("#readout")).toContainText(
+    `${formatHz(rate / 2)} · 0 to ${formatHz(displayMaxFrequency(rate / 2))} · ${formatHz(rate / 2 / 8192)} steps`,
+  );
 
   await sheet.getByLabel("Brightness").fill("20");
   await expect(sheet.locator("#brightness-value")).toHaveText("+20 dB");
@@ -106,7 +118,7 @@ test("settings change the analysis and are remembered", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Sharp pitch" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Reset to defaults" }).click();
   await expect(page.getByRole("button", { name: "Balanced" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#readout")).toContainText("48 kHz · 0 to 20 kHz · 23 Hz steps");
+  await expect(page.locator("#readout")).toContainText(`${formatHz(rate)} · 0 to 20 kHz · ${formatHz(rate / 2048)} steps`);
 });
 
 test("changing settings while recording keeps the live view going", async ({ page }) => {
