@@ -1,0 +1,150 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0b12;
+  --panel: #171722;
+  --text: #ececf3;
+  --muted: #9a9ab0;
+  --accent: #5ee7ff;
+  --record: #ff4d5e;
+  font-family: -apple-system, system-ui, "Segoe UI", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.top,
+main {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.top {
+  padding-top: 12px;
+}
+
+h1 {
+  font-size: 22px;
+  margin: 0;
+}
+
+h2 {
+  font-size: 16px;
+  margin: 24px 0 8px;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 4px 0;
+}
+
+.view {
+  position: relative;
+  height: min(50vh, 420px);
+  margin-top: 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000004;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted);
+}
+
+.view-title {
+  min-height: 1.2em;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.button {
+  appearance: none;
+  border: 0;
+  border-radius: 12px;
+  padding: 14px 10px;
+  font-size: 17px;
+  font-weight: 600;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.button:disabled {
+  opacity: 0.4;
+}
+
+.button.record {
+  background: var(--record);
+  color: #fff;
+}
+
+.button.record.active {
+  background: #fff;
+  color: var(--record);
+}
+
+.error {
+  background: #3a1219;
+  color: #ffb3bc;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.recordings {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 24px;
+}
+
+.recordings li {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.recording-open {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+  font-weight: 500;
+  font-size: 15px;
+}
+
+.recording-open.selected {
+  outline: 2px solid var(--accent);
+}
+
+.recording-delete {
+  width: 52px;
+  font-size: 15px;
+  color: var(--muted);
+}

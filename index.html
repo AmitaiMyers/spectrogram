@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b0b12" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Spectrogram" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/icons/favicon.png" />
+    <title>Spectrogram</title>
+  </head>
+  <body>
+    <header class="top">
+      <h1>Spectrogram</h1>
+      <p id="axis-info" class="muted">Tap Record to start</p>
+    </header>
+
+    <main>
+      <section id="view" class="view" aria-label="Spectrogram">
+        <canvas id="spectrogram" class="layer"></canvas>
+        <canvas id="overlay" class="layer"></canvas>
+        <p id="placeholder" class="placeholder">Tap <strong>Record</strong> and make a sound</p>
+      </section>
+      <p id="view-title" class="view-title muted"></p>
+
+      <div class="controls">
+        <button id="record" class="button record" type="button">Record</button>
+        <button id="play" class="button" type="button" disabled>Play</button>
+        <button id="scale" class="button" type="button" aria-label="Frequency scale">Linear</button>
+      </div>
+
+      <p id="error" class="error" role="alert" hidden></p>
+      <p id="install-hint" class="muted hint" hidden>
+        To install on iPhone: tap Share, then <strong>Add to Home Screen</strong>.
+      </p>
+
+      <section class="saved">
+        <h2>Saved on this phone</h2>
+        <p id="empty-list" class="muted">No recordings yet.</p>
+        <ul id="recordings" class="recordings"></ul>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
