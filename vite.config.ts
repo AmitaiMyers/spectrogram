@@ -11,7 +11,6 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: false,
-      includeAssets: ["icons/apple-touch-icon.png", "icons/favicon.png"],
       manifest: {
         name: "Spectrogram",
         short_name: "Spectrogram",
@@ -31,6 +30,9 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"],
         navigateFallback: `${BASE_PATH}index.html`,
+        // Activate a new version right away instead of waiting for every open copy of the app to close.
+        skipWaiting: true,
+        clientsClaim: true,
       },
     }),
   ],
