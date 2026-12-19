@@ -1,38 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { axisTicks, displayMaxFrequency, formatFrequency, frequencyAt, positionOf, LOG_MIN_FREQUENCY } from "../src/render/scale";
+import { axisTicks, displayMaxFrequency, formatFrequency, formatHz } from "../src/render/scale";
 import { buildColormap } from "../src/render/colormap";
-import { describeAxis, formatDuration, parseScaleMode } from "../src/ui/format";
-import { pickRecordingMimeType } from "../src/audio/recorder";
+import { describeView, formatClock, formatDuration } from "../src/ui/format";
 
-describe("frequency scale", () => {
-  it("caps the axis at 20 kHz, or at half the sample rate when lower", () => {
+describe("frequency axis", () => {
+  it("caps the axis at 20 kHz, or at half the analysis rate when lower", () => {
     expect(displayMaxFrequency(48_000)).toBe(20_000);
     expect(displayMaxFrequency(44_100)).toBe(20_000);
-    expect(displayMaxFrequency(32_000)).toBe(16_000);
+    expect(displayMaxFrequency(16_000)).toBe(8000);
     expect(() => displayMaxFrequency(0)).toThrow();
   });
 
-  it("maps positions to frequencies and back on both scales", () => {
-    for (const mode of ["linear", "log"] as const) {
-      for (const position of [0, 0.25, 0.5, 1]) {
-        expect(positionOf(frequencyAt(position, mode, 20_000), mode, 20_000)).toBeCloseTo(position);
-      }
-    }
-    expect(frequencyAt(0, "log", 20_000)).toBeCloseTo(LOG_MIN_FREQUENCY);
-    expect(frequencyAt(1, "log", 20_000)).toBeCloseTo(20_000);
-    expect(frequencyAt(0.5, "linear", 20_000)).toBe(10_000);
-  });
-
-  it("gives the log scale more room for low frequencies", () => {
-    expect(positionOf(1000, "log", 20_000)).toBeGreaterThan(positionOf(1000, "linear", 20_000) * 5);
-  });
-
-  it("labels ticks inside the visible range", () => {
-    expect(axisTicks("linear", 20_000)).toEqual([0, 5000, 10_000, 15_000, 20_000]);
-    expect(axisTicks("log", 16_000)).toEqual([20, 50, 100, 200, 500, 1000, 2000, 5000, 10_000]);
+  it("labels round frequencies from 0 to the top", () => {
+    expect(axisTicks(20_000)).toEqual([0, 5000, 10_000, 15_000, 20_000]);
+    expect(axisTicks(4000)).toEqual([0, 1000, 2000, 3000, 4000]);
     expect(formatFrequency(2500)).toBe("2.5k");
-    expect(formatFrequency(20_000)).toBe("20k");
     expect(formatFrequency(200)).toBe("200");
+    expect(formatHz(23.4375)).toBe("23 Hz");
+    expect(formatHz(5.86)).toBe("5.9 Hz");
+    expect(formatHz(48_000)).toBe("48 kHz");
+    expect(formatHz(22_050)).toBe("22.1 kHz");
   });
 });
 
@@ -48,28 +35,17 @@ describe("colormap", () => {
 });
 
 describe("formatting", () => {
-  it("formats durations", () => {
+  it("formats durations and the recording clock", () => {
     expect(formatDuration(3.21)).toBe("3.2 s");
     expect(formatDuration(75)).toBe("1:15");
     expect(() => formatDuration(-1)).toThrow();
+    expect(formatClock(7.9)).toBe("0:07");
+    expect(formatClock(83)).toBe("1:23");
   });
-  it("parses the saved scale mode", () => {
-    expect(parseScaleMode(null)).toBe("linear");
-    expect(parseScaleMode("log")).toBe("log");
-    expect(() => parseScaleMode("weird")).toThrow();
-  });
-  it("explains when the device caps the range", () => {
-    expect(describeAxis(48_000, 20_000, "linear")).toBe("48 kHz sample rate · showing 0 Hz to 20 kHz");
-    expect(describeAxis(32_000, 16_000, "log")).toContain("can't capture higher");
-  });
-});
 
-describe("pickRecordingMimeType", () => {
-  it("prefers MP4 (iPhone) and falls back to WebM", () => {
-    expect(pickRecordingMimeType(() => true)).toBe("audio/mp4");
-    expect(pickRecordingMimeType((type) => type.startsWith("audio/webm"))).toBe("audio/webm;codecs=opus");
-  });
-  it("fails when nothing can be recorded", () => {
-    expect(() => pickRecordingMimeType(() => false)).toThrow(/cannot record/);
+  it("describes the view in one line", () => {
+    expect(describeView({ analysisRate: 48_000, maxFrequency: 20_000, hzPerBin: 23.4375, windowMs: 42.7 })).toBe(
+      "48 kHz · 0 to 20 kHz · 23 Hz steps · 43 ms window",
+    );
   });
 });

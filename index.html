@@ -13,36 +13,110 @@
     <title>Spectrogram</title>
   </head>
   <body>
-    <header class="top">
+    <header class="app-header">
       <h1>Spectrogram</h1>
-      <p id="axis-info" class="muted">Tap Record to start</p>
+      <span id="status-chip" class="chip" data-tone="idle">Ready</span>
     </header>
 
-    <main>
-      <section id="view" class="view" aria-label="Spectrogram">
-        <canvas id="spectrogram" class="layer"></canvas>
-        <canvas id="overlay" class="layer"></canvas>
-        <p id="placeholder" class="placeholder"><span>Tap <strong>Record</strong> and make a sound</span></p>
+    <main class="app-main">
+      <section class="card spectro-card" aria-labelledby="view-title">
+        <div id="view" class="view" role="img" aria-label="Spectrogram, empty">
+          <canvas id="spectrogram" class="layer" aria-hidden="true"></canvas>
+          <canvas id="overlay" class="layer" aria-hidden="true"></canvas>
+          <p id="placeholder" class="placeholder"><span>Tap <strong>Record</strong> and make a sound</span></p>
+          <div id="busy" class="busy" hidden><span class="spinner" aria-hidden="true"></span><span>Analyzing…</span></div>
+        </div>
+        <div class="view-meta">
+          <h2 id="view-title" class="view-title">Live view</h2>
+          <p id="readout" class="readout"></p>
+        </div>
       </section>
-      <p id="view-title" class="view-title muted"></p>
 
-      <div class="controls">
-        <button id="record" class="button record" type="button">Record</button>
-        <button id="play" class="button" type="button" disabled>Play</button>
-        <button id="scale" class="button" type="button" aria-label="Frequency scale">Linear</button>
-      </div>
-
-      <p id="error" class="error" role="alert" hidden></p>
-      <p id="install-hint" class="muted hint" hidden>
-        To install on iPhone: tap Share, then <strong>Add to Home Screen</strong>.
+      <p id="install-hint" class="hint" hidden>
+        Install it: tap Share in Safari, then <strong>Add to Home Screen</strong>.
       </p>
 
-      <section class="saved">
-        <h2>Saved on this phone</h2>
-        <p id="empty-list" class="muted">No recordings yet.</p>
+      <section class="library" aria-labelledby="library-title">
+        <h2 id="library-title" class="section-title">Saved on this phone</h2>
+        <p id="empty-list" class="muted">Your recordings will appear here.</p>
         <ul id="recordings" class="recordings"></ul>
       </section>
     </main>
+
+    <nav class="action-bar" aria-label="Recording controls">
+      <button id="play" class="icon-button" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="icon-play" d="M8 5.5v13l11-6.5z" /><path class="icon-stop" d="M7 7h10v10H7z" /></svg>
+        <span id="play-label">Play</span>
+      </button>
+      <button id="record" class="record-button" type="button" data-state="idle" aria-label="Start recording">
+        <span class="record-glyph" aria-hidden="true"></span>
+      </button>
+      <button id="open-settings" class="icon-button" type="button" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+          <circle cx="15" cy="7" r="2" />
+          <circle cx="9" cy="17" r="2" />
+        </svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+    <dialog id="settings" class="sheet" aria-labelledby="settings-title">
+      <form method="dialog" class="sheet-body">
+        <header class="sheet-header">
+          <h2 id="settings-title">Spectrogram settings</h2>
+          <button class="text-button" value="done">Done</button>
+        </header>
+
+        <fieldset class="group">
+          <legend>Quick presets</legend>
+          <div id="presets" class="segmented" role="group" aria-label="Presets"></div>
+          <p id="preset-hint" class="help"></p>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Look</legend>
+          <div class="field">
+            <div class="field-head"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness"></output></div>
+            <input id="brightness" type="range" />
+            <p class="help">Raise it to bring out quiet sounds.</p>
+          </div>
+          <div class="field">
+            <div class="field-head"><label for="contrast">Contrast</label><output id="contrast-value" for="contrast"></output></div>
+            <input id="contrast" type="range" />
+            <p class="help">Raise it to hide background noise and keep only strong sounds.</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Detail</legend>
+          <div class="field">
+            <label for="fft-size">Frequency detail (window size)</label>
+            <select id="fft-size"></select>
+            <p class="help">Bigger = thinner, sharper frequency lines but blurrier timing. Smaller = sharp timing, wider frequencies.</p>
+          </div>
+          <div class="field">
+            <label for="sample-rate">Sample rate</label>
+            <select id="sample-rate"></select>
+            <p class="help">Lower rates show a lower top frequency but finer frequency steps for the same window size.</p>
+          </div>
+          <div class="field">
+            <label for="window-shape">Window shape</label>
+            <select id="window-shape"></select>
+            <p class="help">Blackman-Harris gives the cleanest lines; Rectangular gives the narrowest peak but smears energy around it.</p>
+          </div>
+          <div class="field">
+            <label for="overlap">Time smoothness (overlap)</label>
+            <select id="overlap"></select>
+            <p class="help">More overlap = smoother movement over time, more work for the phone.</p>
+          </div>
+        </fieldset>
+
+        <button id="reset-settings" class="text-button reset" type="button">Reset to defaults</button>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

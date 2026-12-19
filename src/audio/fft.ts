@@ -3,7 +3,10 @@
  * spectrum in dBFS. A full-scale sine wave reads 0 dB at its bin.
  * Used for both the live view and saved recordings, so every consumer
  * (renderer today, sound detection later) sees the same kind of frame.
+ * Amplitudes are divided by the window's sum, so the 0 dB reference holds for every window shape.
  */
+
+import { windowValues, type WindowKind } from "./windows";
 
 export const SILENCE_DB = -200;
 
@@ -11,14 +14,6 @@ export function assertPowerOfTwo(size: number): void {
   if (!Number.isInteger(size) || size < 2 || (size & (size - 1)) !== 0) {
     throw new Error(`FFT size must be a power of two >= 2, got ${size}`);
   }
-}
-
-export function hannWindow(size: number): Float32Array {
-  const window = new Float32Array(size);
-  for (let i = 0; i < size; i++) {
-    window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (size - 1));
-  }
-  return window;
 }
 
 function bitReversalTable(size: number): Uint32Array {
@@ -46,11 +41,11 @@ export class SpectrumAnalyzer {
   private readonly im: Float64Array;
   private readonly spectrum: Float32Array;
 
-  constructor(size: number) {
+  constructor(size: number, windowKind: WindowKind) {
     assertPowerOfTwo(size);
     this.size = size;
     this.binCount = size / 2;
-    this.window = hannWindow(size);
+    this.window = windowValues(windowKind, size);
     this.windowSum = this.window.reduce((sum, w) => sum + w, 0);
     this.reversal = bitReversalTable(size);
     this.cosTable = new Float64Array(size / 2);

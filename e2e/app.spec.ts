@@ -17,12 +17,13 @@ async function litFraction(page: Page): Promise<number> {
 }
 
 async function record(page: Page, milliseconds: number): Promise<void> {
-  await page.getByRole("button", { name: "Record" }).click();
-  await expect(page.locator("#record")).toHaveText("Stop");
-  await expect(page.locator("#view-title")).toContainText("Recording");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.locator("#status-chip")).toHaveAttribute("data-tone", "recording");
   await page.waitForTimeout(milliseconds);
-  expect(await litFraction(page)).toBeGreaterThan(0.001);
-  await page.locator("#record").click();
+  await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.locator("#toast")).toHaveText("Saved on this phone");
+  await expect(page.locator("#busy")).toBeHidden();
   await expect(page.locator("#view-title")).toContainText(" s");
 }
 
@@ -48,40 +49,76 @@ test("is an installable PWA", async ({ page }) => {
 test("records with a live spectrogram, saves, and replays", async ({ page }) => {
   await expect(page.locator("#placeholder")).toBeVisible();
   await expect(page.locator("#empty-list")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play" })).toBeDisabled();
 
   await record(page, 2000);
 
-  await expect(page.locator(".recording-open")).toHaveCount(1);
-  await expect(page.locator(".recording-open.selected")).toHaveCount(1);
-  await expect(page.locator("#axis-info")).toContainText("showing 0 Hz to 20 kHz");
+  await expect(page.locator(".row-button")).toHaveCount(1);
+  await expect(page.locator('.row-button[aria-current="true"]')).toHaveCount(1);
+  await expect(page.locator("#readout")).toContainText("0 to 20 kHz");
   expect(await litFraction(page)).toBeGreaterThan(0.001);
 
   await page.getByRole("button", { name: "Play" }).click();
-  await expect(page.locator("#play")).toHaveText("Stop");
-  await expect(page.locator("#play")).toHaveText("Play", { timeout: 10_000 });
+  await expect(page.locator("#status-chip")).toHaveText("Playing");
+  await expect(page.locator("#status-chip")).toHaveText("Ready", { timeout: 10_000 });
 
   await page.reload();
-  await expect(page.locator(".recording-open")).toHaveCount(1);
-  await page.locator(".recording-open").click();
+  await expect(page.locator(".row-button")).toHaveCount(1);
+  await page.locator(".row-button").click();
+  await expect(page.locator("#busy")).toBeHidden();
   await expect(page.locator("#view-title")).toContainText(" s");
   expect(await litFraction(page)).toBeGreaterThan(0.001);
 
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Delete recording" }).click();
-  await expect(page.locator(".recording-open")).toHaveCount(0);
+  await page.locator(".delete-button").click();
+  await expect(page.locator(".row-button")).toHaveCount(0);
   await expect(page.locator("#placeholder")).toBeVisible();
-  await expect(page.locator("#error")).toBeHidden();
+  await expect(page.locator("#toast")).not.toHaveAttribute("data-tone", "error");
 });
 
-test("switches between linear and log scale and remembers it", async ({ page }) => {
-  await record(page, 1000);
-  await page.locator("#scale").click();
-  await expect(page.locator("#scale")).toHaveText("Log");
-  await expect(page.locator("#axis-info")).toContainText("showing 20 Hz to 20 kHz");
+test("settings change the analysis and are remembered", async ({ page }) => {
+  await record(page, 1500);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const sheet = page.getByRole("dialog", { name: "Spectrogram settings" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Balanced" })).toHaveAttribute("aria-pressed", "true");
+
+  await sheet.getByRole("button", { name: "Sharp pitch" }).click();
+  await expect(sheet.getByRole("button", { name: "Sharp pitch" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#readout")).toContainText("5.9 Hz steps");
+  await expect(page.locator("#busy")).toBeHidden();
+
+  await sheet.getByLabel("Sample rate").selectOption("2");
+  await expect(page.locator("#readout")).toContainText("24 kHz · 0 to 12 kHz · 2.9 Hz steps");
+
+  await sheet.getByLabel("Brightness").fill("20");
+  await expect(sheet.locator("#brightness-value")).toHaveText("+20 dB");
+  await sheet.getByLabel("Contrast").fill("120");
+  await expect(sheet.locator("#contrast-value")).toHaveText("50 dB span");
+  await page.screenshot({ path: `test-results/settings-${test.info().project.name}.png` });
+
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
+
   await page.reload();
-  await expect(page.locator("#scale")).toHaveText("Log");
-  await page.locator("#scale").click();
-  await expect(page.locator("#scale")).toHaveText("Linear");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: "Sharp pitch" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Reset to defaults" }).click();
+  await expect(page.getByRole("button", { name: "Balanced" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#readout")).toContainText("48 kHz · 0 to 20 kHz · 23 Hz steps");
+});
+
+test("changing settings while recording keeps the live view going", async ({ page }) => {
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.locator("#status-chip")).toHaveAttribute("data-tone", "recording");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Sharp timing" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.waitForTimeout(1000);
+  await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expect(page.locator("#toast")).toHaveText("Saved on this phone");
 });
 
 test("fits the screen without sideways scrolling", async ({ page }) => {

@@ -9,8 +9,8 @@ function recording(id: string, createdAt: number): Recording {
     createdAt,
     durationSeconds: 1.5,
     sampleRate: 48_000,
-    mimeType: "audio/mp4",
-    audio: new Blob([new Uint8Array([1, 2, 3])], { type: "audio/mp4" }),
+    mimeType: "audio/wav",
+    audio: new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" }),
   };
 }
 

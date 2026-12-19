@@ -1,7 +1,9 @@
-import { axisTicks, formatFrequency, positionOf, type ScaleMode } from "./scale";
+import { axisTicks, formatFrequency } from "./scale";
+
+/** Matches --color-primary in styles.css. */
+const PLAYHEAD_COLOR = "#5ee7ff";
 
 export interface OverlayState {
-  scaleMode: ScaleMode;
   maxFrequency: number;
   /** 0..1 across the view, or null when nothing is playing. */
   playhead: number | null;
@@ -21,8 +23,8 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
 
   ctx.font = "11px -apple-system, system-ui, sans-serif";
   ctx.textBaseline = "middle";
-  for (const frequency of axisTicks(state.scaleMode, state.maxFrequency)) {
-    const y = height - positionOf(frequency, state.scaleMode, state.maxFrequency) * height;
+  for (const frequency of axisTicks(state.maxFrequency)) {
+    const y = height - (frequency / state.maxFrequency) * height;
     const labelY = Math.min(Math.max(y, 8), height - 8);
     ctx.strokeStyle = "rgba(255,255,255,0.18)";
     ctx.beginPath();
@@ -38,7 +40,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
 
   if (state.playhead !== null) {
     const x = Math.round(state.playhead * width) + 0.5;
-    ctx.strokeStyle = "#5ee7ff";
+    ctx.strokeStyle = PLAYHEAD_COLOR;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(x, 0);

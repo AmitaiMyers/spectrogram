@@ -1,4 +1,4 @@
-import type { ScaleMode } from "../render/scale";
+import { formatHz } from "../render/scale";
 
 export function formatDuration(seconds: number): string {
   if (!(seconds >= 0)) throw new Error(`Invalid duration ${seconds}`);
@@ -6,6 +6,13 @@ export function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const rest = Math.floor(seconds % 60);
   return `${minutes}:${String(rest).padStart(2, "0")}`;
+}
+
+/** Recording timer for the status chip: 0:07, 1:23. */
+export function formatClock(seconds: number): string {
+  if (!(seconds >= 0)) throw new Error(`Invalid duration ${seconds}`);
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 export function formatRecordedAt(timestamp: number): string {
@@ -18,17 +25,16 @@ export function formatRecordedAt(timestamp: number): string {
   });
 }
 
-export function parseScaleMode(stored: string | null): ScaleMode {
-  if (stored === null) return "linear";
-  if (stored === "linear" || stored === "log") return stored;
-  throw new Error(`Unknown scale mode "${stored}"`);
+export function formatMs(milliseconds: number): string {
+  return `${milliseconds < 10 ? milliseconds.toFixed(1) : Math.round(milliseconds)} ms`;
 }
 
-/** One line telling the user what range they are looking at, and why when it is less than 20 kHz. */
-export function describeAxis(sampleRate: number, maxFrequency: number, scaleMode: ScaleMode): string {
-  const rate = `${(sampleRate / 1000).toFixed(1).replace(/\.0$/, "")} kHz sample rate`;
-  const low = scaleMode === "log" ? "20 Hz" : "0 Hz";
-  const high = `${(maxFrequency / 1000).toFixed(1).replace(/\.0$/, "")} kHz`;
-  const capped = maxFrequency < 20_000 ? " (this device can't capture higher)" : "";
-  return `${rate} · showing ${low} to ${high}${capped}`;
+/** One line on what the view shows: "48 kHz · 0 to 20 kHz · 23 Hz steps · 43 ms window". */
+export function describeView(view: { analysisRate: number; maxFrequency: number; hzPerBin: number; windowMs: number }): string {
+  return [
+    formatHz(view.analysisRate),
+    `0 to ${formatHz(view.maxFrequency)}`,
+    `${formatHz(view.hzPerBin)} steps`,
+    `${formatMs(view.windowMs)} window`,
+  ].join(" · ");
 }

@@ -9,29 +9,48 @@ Live: https://amitaimyers.github.io/spectrogram/
 - **Record** shows a live, scrolling spectrogram while you record.
 - When you stop, the whole recording's spectrogram is drawn and the recording is saved on the phone (IndexedDB).
 - Saved recordings are listed; open one to see its spectrogram and play it back with a moving playhead.
-- 0 to 20 kHz, capped at half the device's sample rate when that is lower (the app says so).
-- Linear / log frequency axis toggle (remembered).
+- 0 to 20 kHz, capped at half the analysis sample rate when that is lower (the app says so).
+- Settings sheet (remembered): presets, brightness, contrast, sample rate, window size, window shape, overlap.
 - Installable (Share → Add to Home Screen) and works offline.
+
+## Shaping the spectrogram
+
+| Setting | What it changes |
+|---|---|
+| Window size (FFT size) | The main sharp-vs-wide control. Frequency step = sample rate / size. Bigger windows draw thin, precise frequency lines but blur timing; small windows show exact onsets but wide frequency bands. |
+| Sample rate | Divides the device rate in software (low-pass filter, then keep every Nth sample). Lower rate = lower top frequency but finer Hz per step for the same window size. |
+| Window shape | Hann is balanced; Blackman-Harris has the least leakage (cleanest lines, slightly wider peak); Rectangular has the narrowest peak but smears energy across the spectrum. |
+| Overlap | How much consecutive windows share. More overlap = smoother movement in time; it does not change frequency sharpness. |
+| Brightness, contrast | Display only: which loudness is black and how wide the loudness span is. |
+
+Presets: **Sharp pitch** (8192, Blackman-Harris, 87.5 %), **Balanced** (2048, Hann, 75 %),
+**Sharp timing** (256, Hann, 75 %).
+
+Recordings are saved as uncompressed WAV, so no codec cuts or smears high frequencies.
+
+Design system: [docs/design-system.md](docs/design-system.md).
 
 ## Layout
 
 ```
 src/audio/      audio capture and the feature pipeline
-  fft.ts          windowed FFT -> dB spectrum (shared by live and saved views)
-  stft.ts         frames of a whole recording
-  liveSpectrum.ts live dB frames from the mic, one per screen refresh
-  recorder.ts     AudioContext from a tap, mic + MediaRecorder (MP4/AAC on iPhone)
-  analyzeRecording.ts decode a saved recording into a spectrogram image
+  micCapture.ts + capture-processor.js  raw mic samples through an AudioWorklet
+  decimate.ts     software sample-rate reduction
+  windows.ts, fft.ts  window shapes and FFT -> dB spectrum
+  stft.ts         StreamingStft: the same frames for live audio and saved recordings
+  settings.ts     analysis/display settings, presets, validation
+  analyzeRecording.ts, wav.ts  saved recordings -> spectrogram image; WAV files
 src/render/     drawing only
-  webglSpectrogram.ts WebGL2 ring-buffer texture; linear/log mapping in the shader
+  webglSpectrogram.ts WebGL2 ring-buffer texture; brightness/contrast in the shader
   levels.ts, scale.ts, colormap.ts, overlay.ts
 src/storage/    recordings in IndexedDB
+src/ui/         settings sheet, formatting
 src/main.ts     UI wiring
 ```
 
 Both the live view and saved recordings produce the same dB spectrum frames, so a
-sound detection / identification stage can subscribe to `LiveSpectrum` frames or
-`stftFrames()` without touching the renderer.
+sound detection / identification stage can subscribe to `StreamingStft` frames
+without touching the renderer.
 
 ## Develop
 

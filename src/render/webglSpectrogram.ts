@@ -1,5 +1,4 @@
-import type { SpectrogramImage } from "./levels";
-import { LOG_MIN_FREQUENCY, type ScaleMode } from "./scale";
+import { STORED_MAX_DB, STORED_MIN_DB, type SpectrogramImage } from "./levels";
 
 /**
  * Draws a spectrogram on a WebGL2 canvas.
@@ -7,8 +6,8 @@ import { LOG_MIN_FREQUENCY, type ScaleMode } from "./scale";
  * Levels live in one R8 texture: width = frequency bins, height = time columns.
  * Live mode treats the rows as a ring buffer, so adding a column is a single
  * one-row upload and scrolling costs nothing. A saved recording is the same
- * texture with the ring head at 0. The frequency axis (linear or log) is
- * applied per pixel in the shader, so switching it needs no re-analysis.
+ * texture with the ring head at 0. Brightness and contrast are applied per pixel
+ * in the shader, so changing them needs no re-analysis.
  */
 
 const VERTEX_SHADER = `#version 300 es
@@ -29,24 +28,29 @@ uniform float u_head;
 uniform float u_bins;
 uniform float u_nyquist;
 uniform float u_maxFrequency;
-uniform float u_minLogFrequency;
-uniform int u_logScale;
+uniform float u_storedMinDb;
+uniform float u_storedMaxDb;
+uniform float u_floorDb;
+uniform float u_rangeDb;
 out vec4 outColor;
 void main() {
-  float frequency = u_logScale == 1
-    ? u_minLogFrequency * pow(u_maxFrequency / u_minLogFrequency, v_uv.y)
-    : v_uv.y * u_maxFrequency;
+  float frequency = v_uv.y * u_maxFrequency;
   float binU = frequency / u_nyquist + 0.5 / u_bins;
   float column = min(floor(v_uv.x * u_columns), u_columns - 1.0);
   float row = mod(u_head + column, u_columns);
-  float level = texture(u_levels, vec2(binU, (row + 0.5) / u_columns)).r;
+  float stored = texture(u_levels, vec2(binU, (row + 0.5) / u_columns)).r;
+  float db = mix(u_storedMinDb, u_storedMaxDb, stored);
+  float level = clamp((db - u_floorDb) / u_rangeDb, 0.0, 1.0);
   outColor = texture(u_colormap, vec2(level * (255.0 / 256.0) + 0.5 / 256.0, 0.5));
 }`;
 
-export interface AxisSettings {
-  scaleMode: ScaleMode;
+export interface ViewSettings {
   maxFrequency: number;
   nyquist: number;
+  /** Loudness drawn as black; everything at or below it is dark. */
+  floorDb: number;
+  /** Loudness span from black to full colour. */
+  rangeDb: number;
 }
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
@@ -89,12 +93,12 @@ function createTexture(gl: WebGL2RenderingContext, unit: number): WebGLTexture {
 }
 
 export class WebGLSpectrogram {
-  readonly maxColumns: number;
+  readonly maxTextureSize: number;
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly levelsTexture: WebGLTexture;
   private readonly uniforms: Record<
-    "columns" | "head" | "bins" | "nyquist" | "maxFrequency" | "logScale",
+    "columns" | "head" | "bins" | "nyquist" | "maxFrequency" | "floorDb" | "rangeDb",
     WebGLUniformLocation
   >;
   private columns = 0;
@@ -105,7 +109,7 @@ export class WebGLSpectrogram {
     const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
     if (gl === null) throw new Error("This browser does not support WebGL2");
     this.gl = gl;
-    this.maxColumns = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     this.program = link(gl);
     gl.useProgram(this.program);
 
@@ -123,20 +127,22 @@ export class WebGLSpectrogram {
 
     gl.uniform1i(uniform(gl, this.program, "u_levels"), 0);
     gl.uniform1i(uniform(gl, this.program, "u_colormap"), 1);
-    gl.uniform1f(uniform(gl, this.program, "u_minLogFrequency"), LOG_MIN_FREQUENCY);
+    gl.uniform1f(uniform(gl, this.program, "u_storedMinDb"), STORED_MIN_DB);
+    gl.uniform1f(uniform(gl, this.program, "u_storedMaxDb"), STORED_MAX_DB);
     this.uniforms = {
       columns: uniform(gl, this.program, "u_columns"),
       head: uniform(gl, this.program, "u_head"),
       bins: uniform(gl, this.program, "u_bins"),
       nyquist: uniform(gl, this.program, "u_nyquist"),
       maxFrequency: uniform(gl, this.program, "u_maxFrequency"),
-      logScale: uniform(gl, this.program, "u_logScale"),
+      floorDb: uniform(gl, this.program, "u_floorDb"),
+      rangeDb: uniform(gl, this.program, "u_rangeDb"),
     };
   }
 
   /** Empty scrolling view of `columns` time slices (oldest on the left). */
   startLive(columns: number, bins: number): void {
-    this.allocate(Math.min(columns, this.maxColumns), bins, null);
+    this.allocate(Math.min(columns, this.maxTextureSize), bins, null);
   }
 
   pushColumn(levels: Uint8Array): void {
@@ -149,8 +155,8 @@ export class WebGLSpectrogram {
   }
 
   showImage(image: SpectrogramImage): void {
-    if (image.columns > this.maxColumns) {
-      throw new Error(`Image has ${image.columns} columns, GPU allows ${this.maxColumns}`);
+    if (image.columns > this.maxTextureSize || image.bins > this.maxTextureSize) {
+      throw new Error(`Image is ${image.columns} x ${image.bins}, GPU allows ${this.maxTextureSize}`);
     }
     this.allocate(image.columns, image.bins, image.levels);
   }
@@ -166,16 +172,17 @@ export class WebGLSpectrogram {
     }
   }
 
-  draw(axis: AxisSettings): void {
+  draw(view: ViewSettings): void {
     if (this.columns === 0) throw new Error("Nothing to draw yet: call startLive or showImage first");
     const gl = this.gl;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.uniform1f(this.uniforms.columns, this.columns);
     gl.uniform1f(this.uniforms.head, this.head);
     gl.uniform1f(this.uniforms.bins, this.bins);
-    gl.uniform1f(this.uniforms.nyquist, axis.nyquist);
-    gl.uniform1f(this.uniforms.maxFrequency, axis.maxFrequency);
-    gl.uniform1i(this.uniforms.logScale, axis.scaleMode === "log" ? 1 : 0);
+    gl.uniform1f(this.uniforms.nyquist, view.nyquist);
+    gl.uniform1f(this.uniforms.maxFrequency, view.maxFrequency);
+    gl.uniform1f(this.uniforms.floorDb, view.floorDb);
+    gl.uniform1f(this.uniforms.rangeDb, view.rangeDb);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
