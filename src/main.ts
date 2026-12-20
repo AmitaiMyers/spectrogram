@@ -411,7 +411,7 @@ function renderMeter(live: LiveScreen | null): void {
   }
   ui.meterHold.style.left = `calc(${share(reading.holdDb)} - 2px)`;
   ui.meterBar.setAttribute("aria-valuenow", String(Math.round(reading.peakDb)));
-  ui.meterClip.hidden = !reading.clipping;
+  ui.meterClip.dataset.on = String(reading.clipping);
   ui.meterText.textContent = `Peak ${Math.round(reading.holdDb)} dBFS · RMS ${Math.round(reading.rmsDb)} dBFS${reading.clipCount > 0 ? ` · clipped ${reading.clipCount}×` : ""}`;
   const dominant = live.dominant;
   ui.meterDominant.textContent =
