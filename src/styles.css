@@ -833,7 +833,26 @@ body.settings-open .spectro-card {
 }
 
 body.settings-open .view {
-  height: min(34vh, 320px);
+  height: min(30vh, 280px);
+}
+
+/* With settings open, keep only what the settings change, so the panel has room on a phone. */
+body.settings-open .gesture-hint,
+body.settings-open #time-readout,
+body.settings-open #zoom-hint,
+body.settings-open #saved-actions,
+body.settings-open #selection-panel,
+body.settings-open .meter-text,
+body.settings-open .meter-dominant {
+  display: none;
+}
+
+body.settings-open .meter-top {
+  height: 28px;
+}
+
+body.settings-open .meter-clock {
+  font-size: var(--text-lg);
 }
 
 body.settings-open .panel {
