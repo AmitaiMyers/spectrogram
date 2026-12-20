@@ -85,6 +85,14 @@
                 >Clipping</span
               >
               <span id="meter-dominant" class="meter-dominant"></span>
+              <button
+                id="mark-live"
+                class="chip-button"
+                type="button"
+                aria-label="Add a marker now"
+              >
+                + Mark
+              </button>
             </div>
             <div
               id="meter-bar"
@@ -119,6 +127,14 @@
               Share image
             </button>
             <button
+              id="mark-saved"
+              class="chip-button"
+              type="button"
+              aria-label="Add a marker"
+            >
+              + Mark
+            </button>
+            <button
               id="select-mode"
               class="chip-button"
               type="button"
@@ -130,6 +146,12 @@
               Select
             </button>
           </div>
+          <ol
+            id="marker-list"
+            class="marker-list"
+            aria-label="Markers"
+            hidden
+          ></ol>
           <div id="selection-panel" class="selection-panel" hidden>
             <div class="selection-head">
               <h3>Selection</h3>

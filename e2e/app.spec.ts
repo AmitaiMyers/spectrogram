@@ -329,6 +329,32 @@ test("organises the library: rename, notes, tags, favorites, search and export a
   await expect(page.locator(".star-button[aria-pressed=\"true\"]")).toHaveCount(1);
 });
 
+test("adds, labels, plays from and removes markers", async ({ page }) => {
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.locator("#status-chip")).toHaveAttribute("data-tone", "recording");
+  await page.waitForTimeout(600);
+  await page.getByRole("button", { name: "Add a marker now" }).click();
+  await expect(page.locator("#toast")).toContainText("Marked 0:00");
+  await page.waitForTimeout(800);
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expectSavedDrawn(page);
+  await expect(page.locator("#marker-list li")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Add a marker", exact: true }).click();
+  await expect(page.locator("#marker-list li")).toHaveCount(2);
+  await page.getByLabel("Label for Marker 1").fill("knock");
+  await page.getByLabel("Label for Marker 1").press("Enter");
+  await expect(page.getByRole("button", { name: "Play from knock" })).toBeVisible();
+  await expect(page.locator(".row-tags")).toContainText("2 markers");
+
+  await page.getByRole("button", { name: "Play from knock" }).click();
+  await expect(page.locator("#status-chip")).toHaveText("Playing");
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+
+  await page.getByRole("button", { name: "Remove knock" }).click();
+  await expect(page.locator("#marker-list li")).toHaveCount(1);
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

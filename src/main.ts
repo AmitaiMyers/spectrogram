@@ -18,6 +18,8 @@ import { buildColormap } from "./render/colormap";
 import { MaxPooler, levelToDb, quantizeDb } from "./render/levels";
 import { binForFrequency, harmonicsInView, positionOfFrequency } from "./render/cursor";
 import { formatNote } from "./audio/music";
+import { addMarker, markerTitle, relabelMarker, removeMarker } from "./analysis/markers";
+import type { Marker } from "./storage/recordings";
 import { LevelMeter, METER_FLOOR_DB, dominantFrequency } from "./audio/levelMeter";
 import { isUsableSelection, normalizeSelection, selectionStats, type Selection, type SelectionStats } from "./analysis/selection";
 import { connectBand, renderSelection } from "./audio/bandAudio";
@@ -81,6 +83,9 @@ const ui = {
   meterPeak: element("meter-peak", HTMLDivElement),
   meterHold: element("meter-hold", HTMLDivElement),
   meterText: element("meter-text", HTMLParagraphElement),
+  markLive: element("mark-live", HTMLButtonElement),
+  markSaved: element("mark-saved", HTMLButtonElement),
+  markerList: element("marker-list", HTMLOListElement),
   statusChip: element("status-chip", HTMLSpanElement),
   record: element("record", HTMLButtonElement),
   play: element("play", HTMLButtonElement),
@@ -128,6 +133,8 @@ interface LiveScreen {
   stft: StreamingStft;
   startedAt: number;
   meter: LevelMeter;
+  /** Markers dropped while recording, saved with the recording. */
+  markers: Marker[];
   /** Loudest frequency in the newest frame. */
   dominant: { frequencyHz: number; db: number } | null;
 }
@@ -157,6 +164,8 @@ let analyzing = false;
 interface Playback {
   source: AudioBufferSourceNode;
   startedAt: number;
+  /** Where in the recording playback started. */
+  offsetSec: number;
   /** Set while looping a selection: playback repeats this stretch. */
   loop: { startSec: number; endSec: number } | null;
 }
@@ -166,7 +175,7 @@ let selectMode = false;
 /** Seconds into the recording that playback has reached. */
 function playTime(active: Playback): number {
   const elapsed = context.currentTime - active.startedAt;
-  if (active.loop === null) return elapsed;
+  if (active.loop === null) return active.offsetSec + elapsed;
   return active.loop.startSec + (elapsed % (active.loop.endSec - active.loop.startSec));
 }
 
@@ -268,6 +277,7 @@ function render(): void {
   ui.selectMode.setAttribute("aria-pressed", String(selectMode));
   ui.selectMode.disabled = saved === null || saved.image === null;
   renderSelectionPanel(saved);
+  renderMarkerList(saved);
   ui.shareImage.disabled = saved === null || saved.secondsPerColumn === null || analyzing;
 
   const drawn = screen.kind === "live" || (saved !== null && saved.secondsPerColumn !== null);
@@ -291,6 +301,7 @@ function render(): void {
     time: saved === null ? null : { window: saved.time, durationSec: durationOf(saved) },
     cursor: cursorOnScreen(view),
     noteGrid: settings.display.noteGrid,
+    markers: saved === null ? [] : markersOnScreen(saved),
     selection: saved === null || saved.selection === null ? null : selectionBox(saved, saved.selection, view),
   });
   ui.view.setAttribute("aria-label", `Spectrogram, ${ui.viewTitle.textContent}, ${formatRange(view)}`);
@@ -443,7 +454,7 @@ async function startRecording(): Promise<void> {
     screen.stft.push(samples);
     requestRender();
   });
-  screen = { kind: "live", capture, stft: startLiveAnalysis(), startedAt: performance.now(), meter: new LevelMeter(), dominant: null };
+  screen = { kind: "live", capture, stft: startLiveAnalysis(), startedAt: performance.now(), meter: new LevelMeter(), markers: [], dominant: null };
   cursor = null;
   pending = false;
   ui.viewTitle.textContent = "Recording";
@@ -454,6 +465,7 @@ async function startRecording(): Promise<void> {
 async function stopRecording(): Promise<void> {
   if (screen.kind !== "live") throw new Error("Not recording");
   const samples = screen.capture.stop();
+  const liveMarkers = screen.markers;
   screen = { kind: "empty" };
   if (!canAnalyze(samples.length, settings.analysis)) {
     ui.viewTitle.textContent = "Live view";
@@ -465,6 +477,7 @@ async function stopRecording(): Promise<void> {
   render();
   const recording: RecordingSummary = {
     ...EMPTY_DETAILS,
+    markers: liveMarkers.filter((marker) => marker.timeSec < samples.length / deviceRate),
     id: crypto.randomUUID(),
     createdAt: Date.now(),
     durationSeconds: samples.length / deviceRate,
@@ -690,7 +703,7 @@ function stopPlayback(): void {
 }
 
 /** Plays the whole recording, or loops the selection's stretch and band when `loop` is set. */
-async function startPlayback(loop: Selection | null): Promise<void> {
+async function startPlayback(loop: Selection | null, fromSec = 0): Promise<void> {
   const saved = savedOnScreen();
   stopPlayback();
   const running = await tapRunningContext();
@@ -701,7 +714,7 @@ async function startPlayback(loop: Selection | null): Promise<void> {
   if (loop === null) {
     source.connect(running.destination);
     source.onended = stopPlayback;
-    source.start();
+    source.start(0, fromSec);
   } else {
     connectBand(running, source, loop, saved.sampleRate / 2).connect(running.destination);
     source.loop = true;
@@ -709,9 +722,81 @@ async function startPlayback(loop: Selection | null): Promise<void> {
     source.loopEnd = loop.endSec;
     source.start(0, loop.startSec);
   }
-  playback = { source, startedAt: running.currentTime, loop: loop === null ? null : { startSec: loop.startSec, endSec: loop.endSec } };
+  playback = {
+    source,
+    startedAt: running.currentTime,
+    offsetSec: loop === null ? fromSec : loop.startSec,
+    loop: loop === null ? null : { startSec: loop.startSec, endSec: loop.endSec },
+  };
   requestRender();
 }
+
+// ---------- Markers ----------
+
+function markersOnScreen(saved: SavedScreen): { x: number; title: string }[] {
+  const markers = saved.recording.markers;
+  return markers
+    .map((marker) => ({ x: (marker.timeSec - saved.time.startSec) / saved.time.spanSec, title: markerTitle(markers, marker) }))
+    .filter((marker) => marker.x >= 0 && marker.x <= 1);
+}
+
+/** The moment a new marker goes: where playback is, else the cursor, else the middle of the view. */
+function markTime(saved: SavedScreen): number {
+  if (playback !== null) return playTime(playback);
+  if (cursor !== null && cursor.timeSec !== null) return cursor.timeSec;
+  return saved.time.startSec + Math.min(saved.time.spanSec, durationOf(saved)) / 2;
+}
+
+function saveMarkers(saved: SavedScreen, markers: Marker[]): void {
+  void library.update(saved.recording.id, { markers });
+}
+
+/** Rebuilds the marker list only when the markers change, so typing in a label is not interrupted. */
+let shownMarkers: Marker[] | null = null;
+
+function renderMarkerList(saved: SavedScreen | null): void {
+  const markers = saved === null ? [] : saved.recording.markers;
+  ui.markerList.hidden = markers.length === 0;
+  if (markers === shownMarkers || saved === null) return;
+  shownMarkers = markers;
+  ui.markerList.replaceChildren(
+    ...markers.map((marker) => {
+      const item = document.createElement("li");
+      const title = markerTitle(markers, marker);
+      const play = Object.assign(document.createElement("button"), {
+        type: "button",
+        className: "chip-button marker-time",
+        textContent: `▶ ${formatSeconds(marker.timeSec)}`,
+      });
+      play.setAttribute("aria-label", `Play from ${title}`);
+      play.addEventListener("click", () => void startPlayback(null, marker.timeSec));
+      const label = Object.assign(document.createElement("input"), {
+        type: "text",
+        className: "marker-label",
+        value: marker.label,
+        placeholder: title,
+      });
+      label.setAttribute("aria-label", `Label for ${title}`);
+      label.addEventListener("change", () => saveMarkers(saved, relabelMarker(saved.recording.markers, marker.id, label.value)));
+      const remove = Object.assign(document.createElement("button"), { type: "button", className: "marker-remove", textContent: "✕" });
+      remove.setAttribute("aria-label", `Remove ${title}`);
+      remove.addEventListener("click", () => saveMarkers(saved, removeMarker(saved.recording.markers, marker.id)));
+      item.append(play, label, remove);
+      return item;
+    }),
+  );
+}
+
+ui.markSaved.addEventListener("click", () => {
+  const saved = savedOnScreen();
+  saveMarkers(saved, addMarker(saved.recording.markers, markTime(saved), crypto.randomUUID()));
+});
+ui.markLive.addEventListener("click", () => {
+  if (screen.kind !== "live") throw new Error("Not recording");
+  const timeSec = (performance.now() - screen.startedAt) / 1000;
+  screen.markers = addMarker(screen.markers, timeSec, crypto.randomUUID());
+  showToast(`Marked ${formatClock(timeSec)}`, "success");
+});
 
 // ---------- Selection ----------
 

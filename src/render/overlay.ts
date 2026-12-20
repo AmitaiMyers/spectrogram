@@ -14,10 +14,31 @@ export interface OverlayState {
   time: { window: TimeWindow; durationSec: number } | null;
   /** Measuring cursor position (0..1 from left, 0..1 from bottom) and its harmonics' heights. */
   cursor: { x: number; y: number; harmonics: { multiple: number; y: number }[] } | null;
+  /** Markers on screen: x from the left (0..1) and their titles. */
+  markers: { x: number; title: string }[];
   /** Piano-note lines instead of the Hz grid. */
   noteGrid: boolean;
   /** Selection box in view fractions (x from left, y from bottom), possibly partly off screen. */
   selection: { x0: number; x1: number; y0: number; y1: number } | null;
+}
+
+const MARKER = "rgba(247,163,92,0.95)";
+
+function drawMarkers(ctx: CanvasRenderingContext2D, width: number, height: number, markers: OverlayState["markers"]): void {
+  for (const marker of markers) {
+    const x = Math.round(marker.x * width) + 0.5;
+    ctx.strokeStyle = MARKER;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+    const labelWidth = Math.min(ctx.measureText(marker.title).width + 8, width - x);
+    ctx.fillStyle = MARKER;
+    ctx.fillRect(x, 0, labelWidth, 15);
+    ctx.fillStyle = "#1a1208";
+    ctx.fillText(marker.title, x + 4, 8, labelWidth - 8);
+  }
 }
 
 const NOTE_LINE = "rgba(247,163,92,0.22)";
@@ -157,6 +178,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
   }
   if (state.selection !== null) drawSelection(ctx, width, height, state.selection);
   if (state.time !== null) drawTimeAxis(ctx, width, height, state.time);
+  drawMarkers(ctx, width, height, state.markers);
   if (state.cursor !== null) drawCursor(ctx, width, height, state.cursor);
 
   if (state.playhead !== null) {
