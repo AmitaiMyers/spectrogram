@@ -16,6 +16,9 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     // iPhone screen size and touch, driven by Chromium because only it offers a fake microphone.
     { name: "iphone", use: { ...devices["iPhone 14"], browserName: "chromium", defaultBrowserType: "chromium" } },
+    // Safari's engine, for features that differ from Chromium (the sound model). No fake microphone,
+    // so it runs only the tests tagged @webkit, which use audio files.
+    { name: "webkit", use: { ...devices["iPhone 14"] }, grep: /@webkit/ },
   ],
   webServer: {
     command: `npx vite preview --port ${PORT} --strictPort`,

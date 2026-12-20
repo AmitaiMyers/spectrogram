@@ -873,15 +873,24 @@ function loadClassifier(): Promise<SoundClassifier> {
   return classifierLoad;
 }
 
-const MODEL_LOAD_FAILED = "Couldn't load the sound model. The first use needs an internet connection.";
+/** Says what went wrong in the browser's own words, so a failure on a phone can be reported and fixed. */
+function modelLoadFailed(error: unknown): string {
+  console.error("Sound model failed to load", error);
+  const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const offline = navigator.onLine ? "" : " You're offline, and the first use needs an internet connection.";
+  return `Couldn't load the sound model.${offline} (${reason})`;
+}
 
 async function identifySaved(saved: SavedScreen): Promise<void> {
   analyzing = true;
   busyText = classifier === null ? "Loading the sound model…" : "Identifying sounds…";
   render();
-  const loaded = await loadClassifier().catch(() => null);
-  if (loaded === null) {
-    onFailure(MODEL_LOAD_FAILED);
+  let loaded: SoundClassifier;
+  try {
+    loaded = await loadClassifier();
+  } catch (error) {
+    // Expected on a phone that can't run the model; the reason is shown so it can be fixed.
+    onFailure(modelLoadFailed(error));
     requestRender();
     return;
   }
@@ -984,10 +993,10 @@ ui.identifyLive.addEventListener("click", () => {
       ui.meterSound.textContent = "Listening…";
       syncLiveNaming();
     },
-    () => {
+    (error: unknown) => {
       ui.identifyLive.disabled = false;
       ui.meterSound.textContent = "";
-      showToast(MODEL_LOAD_FAILED, "error");
+      showToast(modelLoadFailed(error), "error");
     },
   );
 });
