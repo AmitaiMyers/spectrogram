@@ -3,7 +3,7 @@
  * phone through MediaPipe's WebAssembly runtime. Both the runtime and the model are served by
  * this app and cached after the first use, so identification also works offline.
  */
-import type { AudioClassifier } from "@mediapipe/tasks-audio";
+import type { AudioClassifier, AudioClassifierResult } from "@mediapipe/tasks-audio";
 import type { ClassifiedChunk } from "../analysis/soundEvents";
 
 /** YAMNet looks at 0.975 s of audio at a time. */
@@ -29,18 +29,7 @@ export class SoundClassifier {
 
   /** Labels for each window of `samples`, with times counted from `offsetSec`. */
   classify(samples: Float32Array, sampleRate: number, offsetSec = 0): ClassifiedChunk[] {
-    const durationSec = samples.length / sampleRate;
-    return this.classifier.classify(samples, sampleRate).map((result) => {
-      if (result.timestampMs === undefined) throw new Error("The classifier gave a result without a time");
-      const startSec = result.timestampMs / 1000;
-      const head = result.classifications[0];
-      if (head === undefined) throw new Error("The classifier gave a result without labels");
-      return {
-        startSec: offsetSec + startSec,
-        endSec: offsetSec + Math.min(startSec + CLASSIFIER_WINDOW_SEC, durationSec),
-        labels: head.categories.map((category) => ({ label: category.categoryName, score: category.score })),
-      };
-    });
+    return toChunks(this.classifier.classify(samples, sampleRate), samples.length / sampleRate, offsetSec);
   }
 
   /**
@@ -63,4 +52,25 @@ export class SoundClassifier {
     }
     return chunks;
   }
+}
+
+/**
+ * Turns the classifier's results into timed chunks. The classifier can add a result that starts
+ * exactly where the audio ends (a padded, empty window); it holds no sound and is dropped.
+ */
+export function toChunks(results: AudioClassifierResult[], durationSec: number, offsetSec: number): ClassifiedChunk[] {
+  const chunks: ClassifiedChunk[] = [];
+  for (const result of results) {
+    if (result.timestampMs === undefined) throw new Error("The classifier gave a result without a time");
+    const startSec = result.timestampMs / 1000;
+    if (startSec >= durationSec) continue;
+    const head = result.classifications[0];
+    if (head === undefined) throw new Error("The classifier gave a result without labels");
+    chunks.push({
+      startSec: offsetSec + startSec,
+      endSec: offsetSec + Math.min(startSec + CLASSIFIER_WINDOW_SEC, durationSec),
+      labels: head.categories.map((category) => ({ label: category.categoryName, score: category.score })),
+    });
+  }
+  return chunks;
 }

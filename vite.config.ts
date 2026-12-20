@@ -11,6 +11,7 @@ const BASE_PATH = "/spectrogram/";
 
 export default defineConfig({
   base: BASE_PATH,
+  define: { __SOUND_RUNTIME_VERSION__: JSON.stringify(SOUND_RUNTIME_VERSION) },
   plugins: [
     VitePWA({
       registerType: "autoUpdate",

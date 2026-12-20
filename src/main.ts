@@ -224,7 +224,8 @@ function onFailure(message: string): void {
   pending = false;
   analyzing = false;
   showToast(message, "error");
-  syncControls();
+  // Redraw so a busy overlay left by the failed work goes away.
+  requestRender();
 }
 
 // ---------- Drawing ----------
@@ -878,7 +879,7 @@ function modelLoadFailed(error: unknown): string {
   console.error("Sound model failed to load", error);
   const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   const offline = navigator.onLine ? "" : " You're offline, and the first use needs an internet connection.";
-  return `Couldn't load the sound model.${offline} (${reason})`;
+  return `Couldn't load the sound model.${offline} (${reason}; runtime ${__SOUND_RUNTIME_VERSION__})`;
 }
 
 async function identifySaved(saved: SavedScreen): Promise<void> {
@@ -891,7 +892,6 @@ async function identifySaved(saved: SavedScreen): Promise<void> {
   } catch (error) {
     // Expected on a phone that can't run the model; the reason is shown so it can be fixed.
     onFailure(modelLoadFailed(error));
-    requestRender();
     return;
   }
   const chunks = await loaded.classifyRecording(
