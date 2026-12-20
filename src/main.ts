@@ -18,6 +18,7 @@ import { buildColormap } from "./render/colormap";
 import { MaxPooler, levelToDb, quantizeDb } from "./render/levels";
 import { binForFrequency, harmonicsInView, positionOfFrequency } from "./render/cursor";
 import { formatNote } from "./audio/music";
+import { LevelMeter, METER_FLOOR_DB, dominantFrequency } from "./audio/levelMeter";
 import { isUsableSelection, normalizeSelection, selectionStats, type Selection, type SelectionStats } from "./analysis/selection";
 import { connectBand, renderSelection } from "./audio/bandAudio";
 import { drawSpectrumChart } from "./render/spectrumChart";
@@ -70,6 +71,15 @@ const ui = {
   zoomHint: element("zoom-hint", HTMLParagraphElement),
   ranges: element("ranges", HTMLDivElement),
   noteGrid: element("note-grid", HTMLButtonElement),
+  liveMeter: element("live-meter", HTMLDivElement),
+  meterClock: element("meter-clock", HTMLSpanElement),
+  meterClip: element("meter-clip", HTMLSpanElement),
+  meterDominant: element("meter-dominant", HTMLSpanElement),
+  meterBar: element("meter-bar", HTMLDivElement),
+  meterRms: element("meter-rms", HTMLDivElement),
+  meterPeak: element("meter-peak", HTMLDivElement),
+  meterHold: element("meter-hold", HTMLDivElement),
+  meterText: element("meter-text", HTMLParagraphElement),
   statusChip: element("status-chip", HTMLSpanElement),
   record: element("record", HTMLButtonElement),
   play: element("play", HTMLButtonElement),
@@ -118,6 +128,9 @@ interface LiveScreen {
   capture: MicCapture;
   stft: StreamingStft;
   startedAt: number;
+  meter: LevelMeter;
+  /** Loudest frequency in the newest frame. */
+  dominant: { frequencyHz: number; db: number } | null;
 }
 interface SavedScreen {
   kind: "saved";
@@ -241,6 +254,7 @@ function render(): void {
   ui.noteGrid.setAttribute("aria-pressed", String(settings.display.noteGrid));
   ui.busy.hidden = !analyzing;
   syncControls();
+  renderMeter(screen.kind === "live" ? screen : null);
 
   const saved = screen.kind === "saved" ? screen : null;
   if (saved !== null) {
@@ -375,14 +389,47 @@ ui.cursorClose.addEventListener("click", () => {
 
 // ---------- Live recording ----------
 
+/** Rumble below this is ignored when naming the strongest frequency. */
+const DOMINANT_MIN_HZ = 40;
+/** A strongest frequency quieter than this is just background noise, so none is named. */
+const DOMINANT_MIN_DB = -75;
+
+function renderMeter(live: LiveScreen | null): void {
+  ui.liveMeter.hidden = live === null;
+  if (live === null) return;
+  const now = performance.now();
+  const reading = live.meter.reading(now);
+  const share = (db: number) => `${((db - METER_FLOOR_DB) / -METER_FLOOR_DB) * 100}%`;
+  ui.meterClock.textContent = formatClock((now - live.startedAt) / 1000);
+  for (const [bar, db] of [
+    [ui.meterRms, reading.rmsDb],
+    [ui.meterPeak, reading.peakDb],
+  ] as const) {
+    bar.style.width = share(db);
+    // Keeps the colour gradient fixed to the whole bar, not stretched to the fill.
+    bar.style.setProperty("--meter-width", `${ui.meterBar.clientWidth}px`);
+  }
+  ui.meterHold.style.left = `calc(${share(reading.holdDb)} - 2px)`;
+  ui.meterBar.setAttribute("aria-valuenow", String(Math.round(reading.peakDb)));
+  ui.meterClip.hidden = !reading.clipping;
+  ui.meterText.textContent = `Peak ${Math.round(reading.holdDb)} dBFS · RMS ${Math.round(reading.rmsDb)} dBFS${reading.clipCount > 0 ? ` · clipped ${reading.clipCount}×` : ""}`;
+  const dominant = live.dominant;
+  ui.meterDominant.textContent =
+    dominant === null || dominant.db < DOMINANT_MIN_DB
+      ? "Strongest: —"
+      : `Strongest: ${Math.round(dominant.frequencyHz).toLocaleString()} Hz · ${formatNote(dominant.frequencyHz)}`;
+}
+
 function startLiveAnalysis(): StreamingStft {
   const bins = settings.analysis.fftSize / 2;
   const secondsPerFrame = hopSize(settings.analysis) / (deviceRate / settings.analysis.decimation);
   renderer.startLive(Math.max(1, Math.round(ui.spectrogram.clientWidth)), bins);
   const frameLevels = new Uint8Array(bins);
   const pooler = new MaxPooler(bins, (levels) => renderer.pushColumn(levels));
+  const hzPerBin = deviceRate / settings.analysis.decimation / settings.analysis.fftSize;
   return new StreamingStft(settings.analysis, deviceRate, (spectrumDb, frameIndex) => {
     pooler.add(quantizeDb(spectrumDb, frameLevels), Math.floor(frameIndex * secondsPerFrame * COLUMNS_PER_SECOND));
+    if (screen.kind === "live") screen.dominant = dominantFrequency(spectrumDb, hzPerBin, DOMINANT_MIN_HZ);
   });
 }
 
@@ -393,13 +440,14 @@ async function startRecording(): Promise<void> {
   const running = await tapRunningContext();
   const capture = await startMicCapture(running, (samples) => {
     if (screen.kind !== "live") return;
+    screen.meter.push(samples, performance.now());
     screen.stft.push(samples);
     requestRender();
   });
-  screen = { kind: "live", capture, stft: startLiveAnalysis(), startedAt: performance.now() };
+  screen = { kind: "live", capture, stft: startLiveAnalysis(), startedAt: performance.now(), meter: new LevelMeter(), dominant: null };
   cursor = null;
   pending = false;
-  ui.viewTitle.textContent = "Live view";
+  ui.viewTitle.textContent = "Recording";
   markSelected(null);
   render();
 }
@@ -858,7 +906,9 @@ ui.play.addEventListener("click", () => void (playback === null ? startPlayback(
 new ResizeObserver(() => requestRender()).observe(ui.view);
 // Keep the recording timer ticking even in silence.
 window.setInterval(() => {
-  if (screen.kind === "live") syncControls();
+  if (screen.kind !== "live") return;
+  syncControls();
+  renderMeter(screen);
 }, 250);
 
 ui.installHint.hidden = window.matchMedia("(display-mode: standalone)").matches;

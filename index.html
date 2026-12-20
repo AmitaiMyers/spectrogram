@@ -78,6 +78,27 @@
               reset</span
             >
           </div>
+          <div id="live-meter" class="live-meter" hidden>
+            <div class="meter-top">
+              <span id="meter-clock" class="meter-clock">0:00</span>
+              <span id="meter-clip" class="clip-badge" hidden>Clipping</span>
+              <span id="meter-dominant" class="meter-dominant"></span>
+            </div>
+            <div
+              id="meter-bar"
+              class="meter-bar"
+              role="meter"
+              aria-label="Recording level in dBFS"
+              aria-valuemin="-60"
+              aria-valuemax="0"
+              aria-valuenow="-60"
+            >
+              <div id="meter-rms" class="meter-fill"></div>
+              <div id="meter-peak" class="meter-peak"></div>
+              <div id="meter-hold" class="meter-hold"></div>
+            </div>
+            <p id="meter-text" class="meter-text"></p>
+          </div>
           <h2 id="view-title" class="view-title">Live view</h2>
           <div id="saved-actions" class="action-row" hidden>
             <button id="share-audio" class="chip-button" type="button">

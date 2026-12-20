@@ -125,6 +125,11 @@ test("settings change the analysis and are remembered", async ({ page }) => {
 test("changing settings while recording keeps the live view going", async ({ page }) => {
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(page.locator("#status-chip")).toHaveAttribute("data-tone", "recording");
+  const meter = page.locator("#live-meter");
+  await expect(meter).toBeVisible();
+  await expect(page.locator("#meter-text")).toContainText(/Peak -?\d+ dBFS · RMS -?\d+ dBFS/);
+  await expect(page.locator("#meter-dominant")).toContainText("Strongest:");
+  await expect(page.getByRole("meter", { name: "Recording level in dBFS" })).toBeVisible();
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Sharp timing" }).click();
   await page.getByRole("button", { name: "Done" }).click();
@@ -132,6 +137,7 @@ test("changing settings while recording keeps the live view going", async ({ pag
   await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
   await page.getByRole("button", { name: "Stop recording" }).click();
   await expect(page.locator("#toast")).toHaveText("Saved on this phone");
+  await expect(meter).toBeHidden();
 });
 
 test("zooms the frequency range with buttons, the mouse wheel, dragging and double-tap", async ({ page }) => {
