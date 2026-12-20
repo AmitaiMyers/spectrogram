@@ -23,6 +23,8 @@ export interface SpectrogramImage {
   columns: number;
   bins: number;
   levels: Uint8Array;
+  /** Recording time each column covers. */
+  secondsPerColumn: number;
 }
 
 /**

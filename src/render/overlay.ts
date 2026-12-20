@@ -1,13 +1,51 @@
 import { axisTicks, formatFrequency } from "./scale";
 import type { FrequencyView } from "./zoom";
+import { formatSeconds, timeTicks, type TimeWindow } from "./timeView";
 
 /** Matches --color-primary in styles.css. */
 const PLAYHEAD_COLOR = "#5ee7ff";
 
 export interface OverlayState {
   view: FrequencyView;
-  /** 0..1 across the view, or null when nothing is playing. */
+  /** 0..1 across the view, or null when nothing is playing or it is off screen. */
   playhead: number | null;
+  /** The visible stretch of a saved recording, or null for the live view. */
+  time: { window: TimeWindow; durationSec: number } | null;
+}
+
+const LABEL_BACKGROUND = "rgba(0,0,0,0.55)";
+const LABEL_TEXT = "#e8e8f0";
+const GRID = "rgba(255,255,255,0.18)";
+/** Matches --color-text-muted / --color-primary in styles.css. */
+const TRACK = "rgba(255,255,255,0.16)";
+const THUMB = "rgba(94,231,255,0.85)";
+const POSITION_BAR_HEIGHT = 3;
+
+function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
+  const width = ctx.measureText(text).width + 6;
+  ctx.fillStyle = LABEL_BACKGROUND;
+  ctx.fillRect(x - 3, y - 7, width, 14);
+  ctx.fillStyle = LABEL_TEXT;
+  ctx.fillText(text, x, y);
+}
+
+/** Time labels along the bottom and a thin bar showing which part of the recording is on screen. */
+function drawTimeAxis(ctx: CanvasRenderingContext2D, width: number, height: number, time: NonNullable<OverlayState["time"]>): void {
+  const { window, durationSec } = time;
+  for (const seconds of timeTicks(window)) {
+    const x = ((seconds - window.startSec) / window.spanSec) * width;
+    ctx.strokeStyle = GRID;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(x) + 0.5, height - 26);
+    ctx.lineTo(Math.round(x) + 0.5, height - POSITION_BAR_HEIGHT);
+    ctx.stroke();
+    if (x > 40) drawLabel(ctx, formatSeconds(seconds), x + 4, height - 16);
+  }
+  const visibleShare = Math.min(window.spanSec / durationSec, 1);
+  ctx.fillStyle = TRACK;
+  ctx.fillRect(0, height - POSITION_BAR_HEIGHT, width, POSITION_BAR_HEIGHT);
+  ctx.fillStyle = THUMB;
+  ctx.fillRect((window.startSec / durationSec) * width, height - POSITION_BAR_HEIGHT, Math.max(visibleShare * width, 6), POSITION_BAR_HEIGHT);
 }
 
 /** Frequency labels and the playback line, drawn on a 2D canvas over the spectrogram. */
@@ -28,17 +66,14 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
   for (const frequency of axisTicks(minHz, maxHz)) {
     const y = height - ((frequency - minHz) / (maxHz - minHz)) * height;
     const labelY = Math.min(Math.max(y, 8), height - 8);
-    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.strokeStyle = GRID;
     ctx.beginPath();
     ctx.moveTo(0, Math.round(y) + 0.5);
     ctx.lineTo(width, Math.round(y) + 0.5);
     ctx.stroke();
-    ctx.fillStyle = "rgba(0,0,0,0.55)";
-    const label = `${formatFrequency(frequency)}Hz`;
-    ctx.fillRect(2, labelY - 7, ctx.measureText(label).width + 6, 14);
-    ctx.fillStyle = "#e8e8f0";
-    ctx.fillText(label, 5, labelY);
+    drawLabel(ctx, `${formatFrequency(frequency)}Hz`, 5, labelY);
   }
+  if (state.time !== null) drawTimeAxis(ctx, width, height, state.time);
 
   if (state.playhead !== null) {
     const x = Math.round(state.playhead * width) + 0.5;

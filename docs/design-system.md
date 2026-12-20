@@ -51,6 +51,11 @@ All motion is off under `prefers-reduced-motion`.
   moves up and down; double-tap returns to the full range; mouse wheel and drag on desktop.
   The axis labels re-space themselves as you zoom. When the zoom is finer than the analysis
   can resolve, an amber tip suggests Sharp pitch or a lower sample rate.
+- **Time scrolling (saved recordings):** recordings open at the live view's time scale
+  (50 columns a second), never squeezed to the screen width. Drag sideways to scroll,
+  pinch sideways (or Ctrl/trackpad-pinch on desktop) to zoom in time. Time labels run
+  along the bottom, a thin cyan bar shows which part of the recording is on screen, the
+  line under the readout says "2s to 10s of 42s", and the view follows the playhead.
 - **Settings panel:** opens docked under the spectrogram (not over it); the spectrogram
   card stays pinned at the top while the panel scrolls, so every change is seen live.
 

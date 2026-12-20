@@ -166,6 +166,33 @@ test("zooms the frequency range with buttons, the mouse wheel, dragging and doub
   await expect(page.getByRole("button", { name: "Show the full frequency range" })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("shows saved recordings at full time detail and scrolls through them", async ({ page }) => {
+  await record(page, 2500);
+  const timeReadout = page.locator("#time-readout");
+  await expect(timeReadout).toBeVisible();
+  await expect(timeReadout).toHaveText(/^0s to [\d.]+s of [\d.]+s/);
+  const initial = await timeReadout.textContent();
+
+  const box = (await page.locator("#view").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -600);
+  await page.mouse.wheel(0, -600);
+  await page.keyboard.up("Control");
+  await expect(timeReadout).not.toHaveText(initial!);
+  const zoomedIn = await timeReadout.textContent();
+
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(timeReadout).not.toHaveText(zoomedIn!);
+  await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
+
+  await page.locator("#view").dblclick({ position: { x: box.width / 2, y: box.height / 2 } });
+  await expect(timeReadout).toHaveText(initial!);
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

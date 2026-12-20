@@ -6,8 +6,9 @@ import { STORED_MAX_DB, STORED_MIN_DB, type SpectrogramImage } from "./levels";
  * Levels live in one R8 texture: width = frequency bins, height = time columns.
  * Live mode treats the rows as a ring buffer, so adding a column is a single
  * one-row upload and scrolling costs nothing. A saved recording is the same
- * texture with the ring head at 0. Brightness and contrast are applied per pixel
- * in the shader, so changing them needs no re-analysis.
+ * texture with the ring head at 0, of which a time window is shown. Brightness,
+ * contrast and both zooms are applied per pixel in the shader, so changing them
+ * needs no re-analysis.
  */
 
 const VERTEX_SHADER = `#version 300 es
@@ -25,6 +26,8 @@ uniform sampler2D u_levels;
 uniform sampler2D u_colormap;
 uniform float u_columns;
 uniform float u_head;
+uniform float u_firstColumn;
+uniform float u_visibleColumns;
 uniform float u_bins;
 uniform float u_nyquist;
 uniform float u_minFrequency;
@@ -37,7 +40,11 @@ out vec4 outColor;
 void main() {
   float frequency = mix(u_minFrequency, u_maxFrequency, v_uv.y);
   float binU = frequency / u_nyquist + 0.5 / u_bins;
-  float column = min(floor(v_uv.x * u_columns), u_columns - 1.0);
+  float column = floor(u_firstColumn + v_uv.x * u_visibleColumns);
+  if (column < 0.0 || column >= u_columns) {
+    outColor = vec4(0.0, 0.0, 0.016, 1.0);
+    return;
+  }
   float row = mod(u_head + column, u_columns);
   float stored = texture(u_levels, vec2(binU, (row + 0.5) / u_columns)).r;
   float db = mix(u_storedMinDb, u_storedMaxDb, stored);
@@ -54,6 +61,9 @@ export interface ViewSettings {
   floorDb: number;
   /** Loudness span from black to full colour. */
   rangeDb: number;
+  /** Columns shown across the view, starting at `firstColumn` (may run past the data). */
+  firstColumn: number;
+  visibleColumns: number;
 }
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
@@ -101,10 +111,24 @@ export class WebGLSpectrogram {
   private readonly program: WebGLProgram;
   private readonly levelsTexture: WebGLTexture;
   private readonly uniforms: Record<
-    "columns" | "head" | "bins" | "nyquist" | "minFrequency" | "maxFrequency" | "floorDb" | "rangeDb",
+    | "columns"
+    | "head"
+    | "firstColumn"
+    | "visibleColumns"
+    | "bins"
+    | "nyquist"
+    | "minFrequency"
+    | "maxFrequency"
+    | "floorDb"
+    | "rangeDb",
     WebGLUniformLocation
   >;
   private columns = 0;
+
+  /** Time columns in the current texture (the ring size while live). */
+  get columnCount(): number {
+    return this.columns;
+  }
   private bins = 0;
   private head = 0;
 
@@ -135,6 +159,8 @@ export class WebGLSpectrogram {
     this.uniforms = {
       columns: uniform(gl, this.program, "u_columns"),
       head: uniform(gl, this.program, "u_head"),
+      firstColumn: uniform(gl, this.program, "u_firstColumn"),
+      visibleColumns: uniform(gl, this.program, "u_visibleColumns"),
       bins: uniform(gl, this.program, "u_bins"),
       nyquist: uniform(gl, this.program, "u_nyquist"),
       minFrequency: uniform(gl, this.program, "u_minFrequency"),
@@ -182,6 +208,8 @@ export class WebGLSpectrogram {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.uniform1f(this.uniforms.columns, this.columns);
     gl.uniform1f(this.uniforms.head, this.head);
+    gl.uniform1f(this.uniforms.firstColumn, view.firstColumn);
+    gl.uniform1f(this.uniforms.visibleColumns, view.visibleColumns);
     gl.uniform1f(this.uniforms.bins, this.bins);
     gl.uniform1f(this.uniforms.nyquist, view.nyquist);
     gl.uniform1f(this.uniforms.minFrequency, view.minFrequency);

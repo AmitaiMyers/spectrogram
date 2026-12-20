@@ -132,9 +132,18 @@ describe("analyzeSamples", () => {
     }
   });
 
-  it("squeezes long recordings into the column limit", () => {
-    const image = analyzeSamples(sine(500, RATE, RATE), RATE, DEFAULT_SETTINGS.analysis, 10);
+  it("keeps one column per frame and reports the time each column covers", () => {
+    const analysis = DEFAULT_SETTINGS.analysis;
+    const image = analyzeSamples(sine(500, RATE, RATE), RATE, analysis, 100_000);
+    expect(image.secondsPerColumn).toBeCloseTo(hopSize(analysis) / RATE);
+  });
+
+  it("merges frames only past the memory limit, keeping the total duration", () => {
+    const analysis = DEFAULT_SETTINGS.analysis;
+    const frames = frameCount(RATE, analysis.fftSize, hopSize(analysis));
+    const image = analyzeSamples(sine(500, RATE, RATE), RATE, analysis, 10);
     expect(image.columns).toBe(10);
+    expect(image.secondsPerColumn * image.columns).toBeCloseTo((frames * hopSize(analysis)) / RATE);
   });
 
   it("knows when a recording is too short for the window", () => {

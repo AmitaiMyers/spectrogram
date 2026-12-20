@@ -26,7 +26,10 @@ export function canAnalyze(sampleCount: number, analysis: AnalysisSettings): boo
   return frameCount(decimatedLength(sampleCount, analysis.decimation), analysis.fftSize, hopSize(analysis)) > 0;
 }
 
-/** Spectrogram of a whole recording, squeezed into at most `maxColumns` columns. */
+/**
+ * Spectrogram of a whole recording, one column per analysis frame. Only when a recording
+ * has more frames than `maxColumns` (a GPU memory limit) are neighbouring frames merged.
+ */
 export function analyzeSamples(
   samples: Float32Array,
   deviceRate: number,
@@ -47,7 +50,8 @@ export function analyzeSamples(
   stft.push(samples);
   pooler.flush();
   if (stft.frames !== frames) throw new Error(`Expected ${frames} frames, analysed ${stft.frames}`);
-  return { columns, bins, levels };
+  const secondsPerFrame = hopSize(analysis) / (deviceRate / analysis.decimation);
+  return { columns, bins, levels, secondsPerColumn: (secondsPerFrame * frames) / columns };
 }
 
 export async function decodeRecording(context: AudioContext, blob: Blob): Promise<AudioBuffer> {

@@ -23,7 +23,8 @@ import { WebGLSpectrogram } from "./render/webglSpectrogram";
 import { RecordingStore, type RecordingSummary } from "./storage/recordings";
 import { describeView, formatClock, formatDuration, formatRange, formatRecordedAt, zoomDetailHint } from "./ui/format";
 import { createSettingsPanel } from "./ui/settingsPanel";
-import { attachZoomGestures } from "./ui/zoomGestures";
+import { attachViewGestures } from "./ui/viewGestures";
+import { COLUMNS_PER_SECOND, clampTime, followPlayhead, formatSeconds, initialTime, type TimeWindow } from "./render/timeView";
 
 registerSW({ immediate: true });
 
@@ -41,6 +42,7 @@ const ui = {
   busy: element("busy", HTMLDivElement),
   viewTitle: element("view-title", HTMLHeadingElement),
   readout: element("readout", HTMLParagraphElement),
+  timeReadout: element("time-readout", HTMLParagraphElement),
   zoomHint: element("zoom-hint", HTMLParagraphElement),
   ranges: element("ranges", HTMLDivElement),
   statusChip: element("status-chip", HTMLSpanElement),
@@ -74,10 +76,11 @@ window.addEventListener("unhandledrejection", (event) => onFailure(String(event.
 // ---------- State ----------
 
 const SETTINGS_KEY = "spectrogramSettings";
-/** Live view scroll speed, whatever the analysis settings: one column per 20 ms. */
-const LIVE_COLUMNS_PER_SECOND = 50;
-/** Saved recordings are squeezed into at most this many columns (the screen shows fewer). */
-const MAX_SAVED_COLUMNS = 4096;
+/**
+ * GPU memory allowed for a saved recording's spectrogram. Recordings that fit keep one
+ * column per analysis frame; only longer ones have neighbouring frames merged.
+ */
+const MAX_SAVED_LEVEL_BYTES = 32 * 1024 * 1024;
 
 const context = appAudioContext();
 const deviceRate = context.sampleRate;
@@ -96,8 +99,10 @@ interface SavedScreen {
   recording: RecordingSummary;
   samples: Float32Array<ArrayBuffer>;
   sampleRate: number;
-  /** False when the recording is shorter than one analysis window. */
-  drawn: boolean;
+  /** Recording time per image column, or null when the recording is shorter than one analysis window. */
+  secondsPerColumn: number | null;
+  /** The visible stretch of the recording. */
+  time: TimeWindow;
 }
 type Screen = { kind: "empty" } | LiveScreen | SavedScreen;
 
@@ -133,10 +138,28 @@ function rateOnScreen(): number {
   return deviceRate;
 }
 
-function playheadPosition(): number | null {
-  if (playback === null || screen.kind !== "saved") return null;
-  const duration = screen.samples.length / screen.sampleRate;
-  return Math.min((context.currentTime - playback.startedAt) / duration, 1);
+function durationOf(saved: SavedScreen): number {
+  return saved.samples.length / saved.sampleRate;
+}
+
+function viewWidth(): number {
+  return Math.max(1, ui.view.clientWidth);
+}
+
+/** Where the playhead is in the visible window (0..1), or null when not playing or off screen. */
+function playheadPosition(saved: SavedScreen): number | null {
+  if (playback === null) return null;
+  const position = (context.currentTime - playback.startedAt - saved.time.startSec) / saved.time.spanSec;
+  return position >= 0 && position <= 1 ? position : null;
+}
+
+/** Columns to draw across the view: the whole ring while live, the time window when saved. */
+function visibleColumns(): { firstColumn: number; visibleColumns: number } {
+  if (screen.kind === "live") return { firstColumn: 0, visibleColumns: renderer.columnCount };
+  if (screen.kind === "saved" && screen.secondsPerColumn !== null) {
+    return { firstColumn: screen.time.startSec / screen.secondsPerColumn, visibleColumns: screen.time.spanSec / screen.secondsPerColumn };
+  }
+  throw new Error("Nothing drawn on screen");
 }
 
 /** The highest frequency the current analysis can show, and the visible window inside it. */
@@ -161,7 +184,17 @@ function render(): void {
   ui.busy.hidden = !analyzing;
   syncControls();
 
-  const drawn = screen.kind === "live" || (screen.kind === "saved" && screen.drawn);
+  const saved = screen.kind === "saved" ? screen : null;
+  if (saved !== null) {
+    const durationSec = durationOf(saved);
+    if (playback !== null) saved.time = followPlayhead(saved.time, context.currentTime - playback.startedAt, durationSec, viewWidth());
+    saved.time = clampTime(saved.time, durationSec, viewWidth());
+    const end = Math.min(saved.time.startSec + saved.time.spanSec, durationSec);
+    ui.timeReadout.textContent = `${formatSeconds(saved.time.startSec)} to ${formatSeconds(end)} of ${formatSeconds(durationSec)} · drag sideways to scroll`;
+  }
+  ui.timeReadout.hidden = saved === null;
+
+  const drawn = screen.kind === "live" || (saved !== null && saved.secondsPerColumn !== null);
   ui.placeholder.hidden = drawn;
   if (!drawn) {
     ui.overlay.getContext("2d")!.clearRect(0, 0, ui.overlay.width, ui.overlay.height);
@@ -173,8 +206,13 @@ function render(): void {
     maxFrequency: view.maxHz,
     nyquist: analysisRate / 2,
     ...loudnessWindow(settings.display),
+    ...visibleColumns(),
   });
-  drawOverlay(ui.overlay, { view, playhead: playheadPosition() });
+  drawOverlay(ui.overlay, {
+    view,
+    playhead: saved === null ? null : playheadPosition(saved),
+    time: saved === null ? null : { window: saved.time, durationSec: durationOf(saved) },
+  });
   ui.view.setAttribute("aria-label", `Spectrogram, ${ui.viewTitle.textContent}, ${formatRange(view)}`);
 }
 
@@ -213,7 +251,7 @@ function startLiveAnalysis(): StreamingStft {
   const frameLevels = new Uint8Array(bins);
   const pooler = new MaxPooler(bins, (levels) => renderer.pushColumn(levels));
   return new StreamingStft(settings.analysis, deviceRate, (spectrumDb, frameIndex) => {
-    pooler.add(quantizeDb(spectrumDb, frameLevels), Math.floor(frameIndex * secondsPerFrame * LIVE_COLUMNS_PER_SECOND));
+    pooler.add(quantizeDb(spectrumDb, frameLevels), Math.floor(frameIndex * secondsPerFrame * COLUMNS_PER_SECOND));
   });
 }
 
@@ -269,11 +307,14 @@ async function analyzeSaved(): Promise<void> {
   analyzing = true;
   render();
   await nextPaint();
-  shown.drawn = canAnalyze(shown.samples.length, settings.analysis);
-  if (shown.drawn) {
-    const maxColumns = Math.min(renderer.maxTextureSize, MAX_SAVED_COLUMNS);
-    renderer.showImage(analyzeSamples(shown.samples, shown.sampleRate, settings.analysis, maxColumns));
+  if (canAnalyze(shown.samples.length, settings.analysis)) {
+    const bins = settings.analysis.fftSize / 2;
+    const maxColumns = Math.min(renderer.maxTextureSize, Math.floor(MAX_SAVED_LEVEL_BYTES / bins));
+    const image = analyzeSamples(shown.samples, shown.sampleRate, settings.analysis, maxColumns);
+    renderer.showImage(image);
+    shown.secondsPerColumn = image.secondsPerColumn;
   } else {
+    shown.secondsPerColumn = null;
     ui.placeholder.firstElementChild!.textContent = "This recording is shorter than the window size. Pick a smaller one in Settings.";
   }
   analyzing = false;
@@ -281,7 +322,8 @@ async function analyzeSaved(): Promise<void> {
 }
 
 async function showSaved(recording: RecordingSummary, samples: Float32Array<ArrayBuffer>, sampleRate: number): Promise<void> {
-  screen = { kind: "saved", recording, samples, sampleRate, drawn: false };
+  const time = initialTime(samples.length / sampleRate, viewWidth());
+  screen = { kind: "saved", recording, samples, sampleRate, secondsPerColumn: null, time };
   ui.viewTitle.textContent = `${formatRecordedAt(recording.createdAt)} · ${formatDuration(recording.durationSeconds)}`;
   markSelected(recording.id);
   await analyzeSaved();
@@ -430,7 +472,24 @@ const rangeButtons = QUICK_RANGES.map((range) => {
   return button;
 });
 ui.ranges.replaceChildren(...rangeButtons);
-attachZoomGestures(ui.view, { current: currentView, change: setView });
+attachViewGestures(
+  ui.view,
+  { current: currentView, change: setView },
+  {
+    current: () =>
+      screen.kind === "saved" && screen.secondsPerColumn !== null ? { window: screen.time, durationSec: durationOf(screen) } : null,
+    change: (window) => {
+      if (screen.kind !== "saved") throw new Error("Time scrolling needs a saved recording");
+      screen.time = window;
+      requestRender();
+    },
+    reset: () => {
+      if (screen.kind !== "saved") return; // double-tap on the live view only resets frequency
+      screen.time = initialTime(durationOf(screen), viewWidth());
+      requestRender();
+    },
+  },
+);
 
 // ---------- Wiring ----------
 
