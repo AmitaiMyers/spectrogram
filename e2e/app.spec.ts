@@ -258,6 +258,8 @@ test("selects a time and frequency box, shows its statistics, loops and exports 
   await page.getByRole("button", { name: "Select" }).click();
   await expect(page.getByRole("button", { name: "Select" })).toHaveAttribute("aria-pressed", "true");
 
+  // On a phone the action row wraps, so tapping Select can scroll the spectrogram partly off screen.
+  await page.locator("#view").scrollIntoViewIfNeeded();
   const box = (await page.locator("#view").boundingBox())!;
   // From 0.2 s to 1.2 s (10 to 60 px at 50 columns a second), and from 500 Hz to 2 kHz.
   await page.mouse.move(box.x + 10, box.y + box.height * (1 - 2000 / 4000));
