@@ -45,14 +45,23 @@ All motion is off under `prefers-reduced-motion`.
   through an `aria-live` region, auto-hide after 3 s (errors stay until dismissed).
 - **Sliders and selects:** live value readout next to the label; changes apply instantly.
 - **Recording rows:** selected row has a cyan outline; delete asks for confirmation.
+- **Frequency range chips:** Full / 0–8k / 0–4k / 0–1k under the spectrogram; the chip that
+  matches the current view is highlighted cyan, none when the view was zoomed by hand.
+- **Zoom gestures:** pinch (two fingers, vertical) zooms around the fingers; one-finger drag
+  moves up and down; double-tap returns to the full range; mouse wheel and drag on desktop.
+  The axis labels re-space themselves as you zoom. When the zoom is finer than the analysis
+  can resolve, an amber tip suggests Sharp pitch or a lower sample rate.
+- **Settings panel:** opens docked under the spectrogram (not over it); the spectrogram
+  card stays pinned at the top while the panel scrolls, so every change is seen live.
 
 ## User journey
 1. Open the app → spectrogram card, big Record button in the bottom bar (thumb reach).
 2. Tap Record → live scrolling spectrogram, timer in the status chip.
 3. Tap Stop → "Saved" toast, the whole recording is drawn, Play becomes available.
-4. Tap Settings → bottom sheet: pick a preset (Sharp pitch / Balanced / Sharp timing) or
-   fine-tune; every change redraws the current view immediately.
-5. Scroll to "Saved on this phone" → tap a recording to view and play it.
+4. Tap a range chip, pinch or drag to zoom into the frequencies that matter.
+5. Tap Settings → panel under the spectrogram: pick a preset (Sharp pitch / Balanced /
+   Sharp timing) or fine-tune while watching the spectrogram redraw; Done closes it.
+6. Scroll to "Saved on this phone" → tap a recording to view and play it.
 
 ## Accessibility
 Semantic HTML first (`button`, `dialog`, `label`, `input type=range`, `select`).

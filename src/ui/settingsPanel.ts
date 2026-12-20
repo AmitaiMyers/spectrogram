@@ -21,9 +21,10 @@ const WINDOW_LABELS: Record<WindowKind, string> = {
   rectangular: "Rectangular (narrowest, most smearing)",
 };
 
-export interface SettingsSheetElements {
-  dialog: HTMLDialogElement;
+export interface SettingsPanelElements {
+  panel: HTMLElement;
   openButton: HTMLButtonElement;
+  closeButton: HTMLButtonElement;
   presets: HTMLElement;
   presetHint: HTMLParagraphElement;
   brightness: HTMLInputElement;
@@ -53,11 +54,12 @@ function setRange(input: HTMLInputElement, range: { min: number; max: number; st
 }
 
 /**
- * The settings bottom sheet. It shows `current()` and reports every change through
- * `onChange`; the caller stores the settings and calls `sync` to refresh the controls.
+ * The settings panel, docked under the spectrogram so every change is seen as it is made.
+ * It shows `current()` and reports every change through `onChange`; the caller stores
+ * the settings and calls `sync` to refresh the controls.
  */
-export function createSettingsSheet(
-  ui: SettingsSheetElements,
+export function createSettingsPanel(
+  ui: SettingsPanelElements,
   deviceRate: number,
   maxBins: number,
   current: () => Settings,
@@ -105,11 +107,15 @@ export function createSettingsSheet(
   ui.windowShape.addEventListener("change", () => changeAnalysis({ window: ui.windowShape.value as WindowKind }));
   ui.overlap.addEventListener("change", () => changeAnalysis({ overlap: Number(ui.overlap.value) }));
   ui.reset.addEventListener("click", () => onChange(DEFAULT_SETTINGS));
-  ui.openButton.addEventListener("click", () => ui.dialog.showModal());
-  // Tapping the dimmed area outside the sheet closes it.
-  ui.dialog.addEventListener("click", (event) => {
-    if (event.target === ui.dialog) ui.dialog.close();
-  });
+  const setOpen = (open: boolean) => {
+    ui.panel.hidden = !open;
+    document.body.classList.toggle("settings-open", open);
+    ui.openButton.setAttribute("aria-expanded", String(open));
+    // Bring the spectrogram and the top of the panel into view together.
+    if (open) window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  ui.openButton.addEventListener("click", () => setOpen(ui.panel.hidden === true));
+  ui.closeButton.addEventListener("click", () => setOpen(false));
 
   const sync = () => {
     const { analysis, display } = current();

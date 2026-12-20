@@ -1,10 +1,11 @@
 import { axisTicks, formatFrequency } from "./scale";
+import type { FrequencyView } from "./zoom";
 
 /** Matches --color-primary in styles.css. */
 const PLAYHEAD_COLOR = "#5ee7ff";
 
 export interface OverlayState {
-  maxFrequency: number;
+  view: FrequencyView;
   /** 0..1 across the view, or null when nothing is playing. */
   playhead: number | null;
 }
@@ -23,8 +24,9 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
 
   ctx.font = "11px -apple-system, system-ui, sans-serif";
   ctx.textBaseline = "middle";
-  for (const frequency of axisTicks(state.maxFrequency)) {
-    const y = height - (frequency / state.maxFrequency) * height;
+  const { minHz, maxHz } = state.view;
+  for (const frequency of axisTicks(minHz, maxHz)) {
+    const y = height - ((frequency - minHz) / (maxHz - minHz)) * height;
     const labelY = Math.min(Math.max(y, 8), height - 8);
     ctx.strokeStyle = "rgba(255,255,255,0.18)";
     ctx.beginPath();

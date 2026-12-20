@@ -51,7 +51,8 @@
     --duration-sheet: 0ms;
   }
   .record-button[data-state="recording"]::after,
-  .spinner {
+  .spinner,
+  .record-button[data-state="busy"] .record-glyph {
     animation: none !important;
   }
 }
@@ -161,8 +162,13 @@ input {
 
 .view {
   position: relative;
-  height: min(52vh, 440px);
+  height: min(48vh, 420px);
   background: #000004;
+  /* The view handles its own pinch and drag for frequency zoom. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: height var(--duration-sheet) var(--ease);
 }
 
 .layer {
@@ -211,6 +217,63 @@ input {
 
 .view-meta {
   padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.chips {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+
+.chip-button {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-raised);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease), transform var(--duration-fast) var(--ease);
+}
+
+.chip-button[aria-pressed="true"] {
+  background: rgba(94, 231, 255, 0.14);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.chip-button:active {
+  transform: scale(0.96);
+}
+
+.gesture-hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  text-align: right;
+}
+
+@media (max-width: 520px) {
+  .gesture-hint {
+    display: none;
+  }
+}
+
+.zoom-hint {
+  margin-top: var(--space-2);
+  color: var(--color-secondary);
+  font-size: var(--text-sm);
 }
 
 .view-title {
@@ -309,6 +372,12 @@ input {
 .record-button:active:not(:disabled),
 .segment:active {
   transform: scale(0.96);
+}
+
+@media (hover: hover) {
+  .chip-button:hover {
+    background: var(--color-surface-hover);
+  }
 }
 
 button:disabled {
@@ -422,44 +491,44 @@ button:disabled {
   animation: spin 700ms linear infinite;
 }
 
-/* Settings sheet */
-.sheet {
-  width: 100%;
-  max-width: 560px;
-  max-height: 88vh;
-  margin: auto auto 0;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-bottom: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.sheet[open] {
-  animation: sheet-up var(--duration-sheet) var(--ease);
-}
-
-.sheet::backdrop {
-  background: rgba(0, 0, 0, 0.55);
-}
-
-.sheet-body {
-  padding: 0 var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom));
-}
-
-.sheet-header {
+/* Settings panel: docked under the spectrogram so changes are seen as they are made */
+body.settings-open .spectro-card {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.45);
+}
+
+body.settings-open .view {
+  height: min(36vh, 320px);
+}
+
+body.settings-open .library,
+body.settings-open .hint {
+  display: none;
+}
+
+.panel {
+  margin-top: var(--space-4);
+  padding: 0 var(--space-4) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  animation: rise-in var(--duration-sheet) var(--ease);
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-4) 0 var(--space-3);
-  background: var(--color-surface);
+  padding: var(--space-3) 0;
 }
 
-.sheet-header h2 {
+.panel-header h2 {
   font-size: var(--text-lg);
   font-weight: 600;
 }
@@ -627,8 +696,3 @@ input[type="range"] {
   --rise-x: -50%;
 }
 
-@keyframes sheet-up {
-  from {
-    transform: translateY(100%);
-  }
-}

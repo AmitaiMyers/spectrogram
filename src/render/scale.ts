@@ -9,14 +9,14 @@ export function displayMaxFrequency(analysisRate: number): number {
   return Math.min(TARGET_MAX_FREQUENCY, analysisRate / 2);
 }
 
-const TICK_STEPS = [250, 500, 1000, 2000, 2500, 5000];
+const TICK_STEPS = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
 
-/** About `targetCount` round frequencies to label, from 0 Hz up to the top. */
-export function axisTicks(maxFrequency: number, targetCount = 5): number[] {
-  const step = TICK_STEPS.find((s) => maxFrequency / s <= targetCount);
-  if (step === undefined) throw new Error(`No tick step fits ${maxFrequency} Hz`);
+/** About `targetCount` round frequencies to label between `minHz` and `maxHz`. */
+export function axisTicks(minHz: number, maxHz: number, targetCount = 5): number[] {
+  const step = TICK_STEPS.find((s) => (maxHz - minHz) / s <= targetCount);
+  if (step === undefined) throw new Error(`No tick step fits ${minHz} to ${maxHz} Hz`);
   const ticks: number[] = [];
-  for (let f = 0; f <= maxFrequency; f += step) ticks.push(f);
+  for (let f = Math.ceil(minHz / step) * step; f <= maxHz; f += step) ticks.push(f);
   return ticks;
 }
 
@@ -29,6 +29,6 @@ export function formatFrequency(frequency: number): string {
 }
 
 export function formatHz(frequency: number): string {
-  if (frequency >= 1000) return `${(frequency / 1000).toFixed(frequency % 1000 === 0 ? 0 : 1)} kHz`;
+  if (frequency >= 1000) return `${Number((frequency / 1000).toFixed(1))} kHz`;
   return `${frequency < 10 ? frequency.toFixed(1) : Math.round(frequency)} Hz`;
 }

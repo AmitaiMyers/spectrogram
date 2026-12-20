@@ -17,11 +17,13 @@ import { encodeWav } from "./audio/wav";
 import { buildColormap } from "./render/colormap";
 import { MaxPooler, quantizeDb } from "./render/levels";
 import { drawOverlay } from "./render/overlay";
-import { displayMaxFrequency, formatHz } from "./render/scale";
+import { displayMaxFrequency } from "./render/scale";
+import { QUICK_RANGES, clampView, matchingQuickRange, quickRangeView, type FrequencyView } from "./render/zoom";
 import { WebGLSpectrogram } from "./render/webglSpectrogram";
 import { RecordingStore, type RecordingSummary } from "./storage/recordings";
-import { describeView, formatClock, formatDuration, formatRecordedAt } from "./ui/format";
-import { createSettingsSheet } from "./ui/settingsSheet";
+import { describeView, formatClock, formatDuration, formatRange, formatRecordedAt, zoomDetailHint } from "./ui/format";
+import { createSettingsPanel } from "./ui/settingsPanel";
+import { attachZoomGestures } from "./ui/zoomGestures";
 
 registerSW({ immediate: true });
 
@@ -39,6 +41,8 @@ const ui = {
   busy: element("busy", HTMLDivElement),
   viewTitle: element("view-title", HTMLHeadingElement),
   readout: element("readout", HTMLParagraphElement),
+  zoomHint: element("zoom-hint", HTMLParagraphElement),
+  ranges: element("ranges", HTMLDivElement),
   statusChip: element("status-chip", HTMLSpanElement),
   record: element("record", HTMLButtonElement),
   play: element("play", HTMLButtonElement),
@@ -135,10 +139,25 @@ function playheadPosition(): number | null {
   return Math.min((context.currentTime - playback.startedAt) / duration, 1);
 }
 
+/** The highest frequency the current analysis can show, and the visible window inside it. */
+function currentView(): { view: FrequencyView; limitHz: number } {
+  const limitHz = displayMaxFrequency(resolution(settings.analysis, rateOnScreen()).analysisRate);
+  return { view: clampView(settings.display.view, limitHz), limitHz };
+}
+
+function setView(view: FrequencyView): void {
+  applySettings({ ...settings, display: { ...settings.display, view } });
+}
+
 function render(): void {
   const { analysisRate, hzPerBin, windowMs } = resolution(settings.analysis, rateOnScreen());
-  const maxFrequency = displayMaxFrequency(analysisRate);
-  ui.readout.textContent = describeView({ analysisRate, maxFrequency, hzPerBin, windowMs });
+  const { view, limitHz } = currentView();
+  ui.readout.textContent = describeView({ analysisRate, view, hzPerBin, windowMs });
+  const hint = zoomDetailHint(view, hzPerBin);
+  ui.zoomHint.hidden = hint === null;
+  ui.zoomHint.textContent = hint;
+  const rangeId = matchingQuickRange(view, limitHz);
+  for (const button of rangeButtons) button.setAttribute("aria-pressed", String(button.dataset.range === rangeId));
   ui.busy.hidden = !analyzing;
   syncControls();
 
@@ -149,9 +168,14 @@ function render(): void {
     return;
   }
   renderer.fitToDisplay();
-  renderer.draw({ maxFrequency, nyquist: analysisRate / 2, ...loudnessWindow(settings.display) });
-  drawOverlay(ui.overlay, { maxFrequency, playhead: playheadPosition() });
-  ui.view.setAttribute("aria-label", `Spectrogram, ${ui.viewTitle.textContent}, 0 to ${formatHz(maxFrequency)}`);
+  renderer.draw({
+    minFrequency: view.minHz,
+    maxFrequency: view.maxHz,
+    nyquist: analysisRate / 2,
+    ...loudnessWindow(settings.display),
+  });
+  drawOverlay(ui.overlay, { view, playhead: playheadPosition() });
+  ui.view.setAttribute("aria-label", `Spectrogram, ${ui.viewTitle.textContent}, ${formatRange(view)}`);
 }
 
 function syncControls(): void {
@@ -369,10 +393,11 @@ function applySettings(next: Settings): void {
   }
 }
 
-const sheet = createSettingsSheet(
+const sheet = createSettingsPanel(
   {
-    dialog: element("settings", HTMLDialogElement),
+    panel: element("settings", HTMLElement),
     openButton: element("open-settings", HTMLButtonElement),
+    closeButton: element("close-settings", HTMLButtonElement),
     presets: element("presets", HTMLDivElement),
     presetHint: element("preset-hint", HTMLParagraphElement),
     brightness: element("brightness", HTMLInputElement),
@@ -390,6 +415,22 @@ const sheet = createSettingsSheet(
   () => settings,
   applySettings,
 );
+
+// ---------- Frequency zoom ----------
+
+const rangeButtons = QUICK_RANGES.map((range) => {
+  const button = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "chip-button",
+    textContent: range.label,
+  });
+  button.dataset.range = range.id;
+  button.setAttribute("aria-label", range.ariaLabel);
+  button.addEventListener("click", () => setView(quickRangeView(range, currentView().limitHz)));
+  return button;
+});
+ui.ranges.replaceChildren(...rangeButtons);
+attachZoomGestures(ui.view, { current: currentView, change: setView });
 
 // ---------- Wiring ----------
 

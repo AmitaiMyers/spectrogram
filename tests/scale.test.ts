@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { axisTicks, displayMaxFrequency, formatFrequency, formatHz } from "../src/render/scale";
 import { buildColormap } from "../src/render/colormap";
-import { describeView, formatClock, formatDuration } from "../src/ui/format";
+import { describeView, formatClock, formatDuration, formatRange, zoomDetailHint } from "../src/ui/format";
 
 describe("frequency axis", () => {
   it("caps the axis at 20 kHz, or at half the analysis rate when lower", () => {
@@ -12,8 +12,9 @@ describe("frequency axis", () => {
   });
 
   it("labels round frequencies from 0 to the top", () => {
-    expect(axisTicks(20_000)).toEqual([0, 5000, 10_000, 15_000, 20_000]);
-    expect(axisTicks(4000)).toEqual([0, 1000, 2000, 3000, 4000]);
+    expect(axisTicks(0, 20_000)).toEqual([0, 5000, 10_000, 15_000, 20_000]);
+    expect(axisTicks(0, 4000)).toEqual([0, 1000, 2000, 3000, 4000]);
+    expect(axisTicks(1230, 1480)).toEqual([1250, 1300, 1350, 1400, 1450]);
     expect(formatFrequency(2500)).toBe("2.5k");
     expect(formatFrequency(200)).toBe("200");
     expect(formatHz(23.4375)).toBe("23 Hz");
@@ -44,8 +45,15 @@ describe("formatting", () => {
   });
 
   it("describes the view in one line", () => {
-    expect(describeView({ analysisRate: 48_000, maxFrequency: 20_000, hzPerBin: 23.4375, windowMs: 42.7 })).toBe(
+    expect(describeView({ analysisRate: 48_000, view: { minHz: 0, maxHz: 20_000 }, hzPerBin: 23.4375, windowMs: 42.7 })).toBe(
       "48 kHz · 0 to 20 kHz · 23 Hz steps · 43 ms window",
     );
+    expect(formatRange({ minHz: 1250, maxHz: 3400 })).toBe("1.3 kHz to 3.4 kHz");
+    expect(formatRange({ minHz: 0.2, maxHz: 800 })).toBe("0 to 800 Hz");
+  });
+
+  it("suggests finer settings only when zoomed past the analysis detail", () => {
+    expect(zoomDetailHint({ minHz: 0, maxHz: 4000 }, 23.4)).toBeNull();
+    expect(zoomDetailHint({ minHz: 0, maxHz: 500 }, 23.4)).toContain("Sharp pitch");
   });
 });

@@ -27,6 +27,7 @@ uniform float u_columns;
 uniform float u_head;
 uniform float u_bins;
 uniform float u_nyquist;
+uniform float u_minFrequency;
 uniform float u_maxFrequency;
 uniform float u_storedMinDb;
 uniform float u_storedMaxDb;
@@ -34,7 +35,7 @@ uniform float u_floorDb;
 uniform float u_rangeDb;
 out vec4 outColor;
 void main() {
-  float frequency = v_uv.y * u_maxFrequency;
+  float frequency = mix(u_minFrequency, u_maxFrequency, v_uv.y);
   float binU = frequency / u_nyquist + 0.5 / u_bins;
   float column = min(floor(v_uv.x * u_columns), u_columns - 1.0);
   float row = mod(u_head + column, u_columns);
@@ -45,6 +46,8 @@ void main() {
 }`;
 
 export interface ViewSettings {
+  /** Visible frequency window in Hz. */
+  minFrequency: number;
   maxFrequency: number;
   nyquist: number;
   /** Loudness drawn as black; everything at or below it is dark. */
@@ -98,7 +101,7 @@ export class WebGLSpectrogram {
   private readonly program: WebGLProgram;
   private readonly levelsTexture: WebGLTexture;
   private readonly uniforms: Record<
-    "columns" | "head" | "bins" | "nyquist" | "maxFrequency" | "floorDb" | "rangeDb",
+    "columns" | "head" | "bins" | "nyquist" | "minFrequency" | "maxFrequency" | "floorDb" | "rangeDb",
     WebGLUniformLocation
   >;
   private columns = 0;
@@ -134,6 +137,7 @@ export class WebGLSpectrogram {
       head: uniform(gl, this.program, "u_head"),
       bins: uniform(gl, this.program, "u_bins"),
       nyquist: uniform(gl, this.program, "u_nyquist"),
+      minFrequency: uniform(gl, this.program, "u_minFrequency"),
       maxFrequency: uniform(gl, this.program, "u_maxFrequency"),
       floorDb: uniform(gl, this.program, "u_floorDb"),
       rangeDb: uniform(gl, this.program, "u_rangeDb"),
@@ -180,6 +184,7 @@ export class WebGLSpectrogram {
     gl.uniform1f(this.uniforms.head, this.head);
     gl.uniform1f(this.uniforms.bins, this.bins);
     gl.uniform1f(this.uniforms.nyquist, view.nyquist);
+    gl.uniform1f(this.uniforms.minFrequency, view.minFrequency);
     gl.uniform1f(this.uniforms.maxFrequency, view.maxFrequency);
     gl.uniform1f(this.uniforms.floorDb, view.floorDb);
     gl.uniform1f(this.uniforms.rangeDb, view.rangeDb);

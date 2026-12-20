@@ -17,17 +17,20 @@ import { encodeWav } from "../src/audio/wav";
 describe("settings", () => {
   it("round-trips through storage and starts from defaults", () => {
     expect(parseStoredSettings(null)).toEqual(DEFAULT_SETTINGS);
-    const custom = { ...DEFAULT_SETTINGS, display: { brightnessDb: 12, rangeDb: 60 } };
+    const custom = { ...DEFAULT_SETTINGS, display: { brightnessDb: 12, rangeDb: 60, view: { minHz: 200, maxHz: 4000 } } };
     expect(parseStoredSettings(serializeSettings(custom))).toEqual(custom);
   });
 
   it("starts fresh when the stored format version changed", () => {
-    expect(parseStoredSettings(JSON.stringify({ version: 0, settings: {} }))).toEqual(DEFAULT_SETTINGS);
+    expect(parseStoredSettings(JSON.stringify({ version: 1, settings: {} }))).toEqual(DEFAULT_SETTINGS);
   });
 
   it("rejects values outside the offered choices", () => {
     expect(() => validateSettings({ ...DEFAULT_SETTINGS, analysis: { ...DEFAULT_SETTINGS.analysis, fftSize: 1000 } })).toThrow(/window size/);
-    expect(() => validateSettings({ ...DEFAULT_SETTINGS, display: { brightnessDb: 99, rangeDb: 90 } })).toThrow(/brightness/);
+    expect(() => validateSettings({ ...DEFAULT_SETTINGS, display: { ...DEFAULT_SETTINGS.display, brightnessDb: 99 } })).toThrow(/brightness/);
+    expect(() => validateSettings({ ...DEFAULT_SETTINGS, display: { ...DEFAULT_SETTINGS.display, view: { minHz: 500, maxHz: 520 } } })).toThrow(
+      /highest shown frequency/,
+    );
   });
 
   it("recognises presets and the default is Balanced", () => {
@@ -51,8 +54,9 @@ describe("settings", () => {
   });
 
   it("turns brightness and contrast into the drawn loudness window", () => {
-    expect(loudnessWindow({ brightnessDb: 0, rangeDb: 90 })).toEqual({ floorDb: -100, rangeDb: 90 });
-    expect(loudnessWindow({ brightnessDb: 20, rangeDb: 60 })).toEqual({ floorDb: -90, rangeDb: 60 });
+    const view = DEFAULT_SETTINGS.display.view;
+    expect(loudnessWindow({ brightnessDb: 0, rangeDb: 90, view })).toEqual({ floorDb: -100, rangeDb: 90 });
+    expect(loudnessWindow({ brightnessDb: 20, rangeDb: 60, view })).toEqual({ floorDb: -90, rangeDb: 60 });
   });
 
   it("computes hop size and compares analysis settings", () => {

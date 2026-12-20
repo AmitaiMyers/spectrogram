@@ -1,4 +1,6 @@
 import { WINDOW_KINDS, type WindowKind } from "./windows";
+import { MIN_SPAN_HZ, type FrequencyView } from "../render/zoom";
+import { TARGET_MAX_FREQUENCY } from "../render/scale";
 
 /** How sound is turned into spectra. Changing any of these means re-analysing. */
 export interface AnalysisSettings {
@@ -17,6 +19,8 @@ export interface DisplaySettings {
   brightnessDb: number;
   /** Loudness span from black to full colour: smaller = more contrast. */
   rangeDb: number;
+  /** Visible frequency window; drawn clamped to what the analysis rate can show. */
+  view: FrequencyView;
 }
 
 export interface Settings {
@@ -62,7 +66,7 @@ export const PRESETS: readonly Preset[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   analysis: { fftSize: 2048, window: "hann", overlap: 0.75, decimation: 1 },
-  display: { brightnessDb: 0, rangeDb: 90 },
+  display: { brightnessDb: 0, rangeDb: 90, view: { minHz: 0, maxHz: TARGET_MAX_FREQUENCY } },
 };
 
 export function hopSize(analysis: AnalysisSettings): number {
@@ -103,6 +107,12 @@ function assertInRange(value: unknown, range: { min: number; max: number }, name
   return value;
 }
 
+function validateView(view: FrequencyView): FrequencyView {
+  const minHz = assertInRange(view.minHz, { min: 0, max: TARGET_MAX_FREQUENCY - MIN_SPAN_HZ }, "lowest shown frequency");
+  const maxHz = assertInRange(view.maxHz, { min: minHz + MIN_SPAN_HZ - 0.001, max: TARGET_MAX_FREQUENCY }, "highest shown frequency");
+  return { minHz, maxHz };
+}
+
 export function validateSettings(value: Settings): Settings {
   const { analysis, display } = value;
   return {
@@ -115,12 +125,13 @@ export function validateSettings(value: Settings): Settings {
     display: {
       brightnessDb: assertInRange(display.brightnessDb, BRIGHTNESS_RANGE, "brightness"),
       rangeDb: assertInRange(display.rangeDb, RANGE_DB_RANGE, "contrast"),
+      view: validateView(display.view),
     },
   };
 }
 
 /** Settings are stored with a version so a future format change starts fresh instead of breaking. */
-const STORAGE_VERSION = 1;
+const STORAGE_VERSION = 2;
 
 export function serializeSettings(settings: Settings): string {
   return JSON.stringify({ version: STORAGE_VERSION, settings: validateSettings(settings) });

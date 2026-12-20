@@ -89,8 +89,9 @@ test("settings change the analysis and are remembered", async ({ page }) => {
   const rate = await deviceRate(page);
   await record(page, 1500);
   await page.getByRole("button", { name: "Settings" }).click();
-  const sheet = page.getByRole("dialog", { name: "Spectrogram settings" });
+  const sheet = page.getByRole("region", { name: "Spectrogram settings" });
   await expect(sheet).toBeVisible();
+  await expect(page.locator("#view")).toBeInViewport();
   await expect(sheet.getByRole("button", { name: "Balanced" })).toHaveAttribute("aria-pressed", "true");
 
   await sheet.getByRole("button", { name: "Sharp pitch" }).click();
@@ -131,6 +132,38 @@ test("changing settings while recording keeps the live view going", async ({ pag
   await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
   await page.getByRole("button", { name: "Stop recording" }).click();
   await expect(page.locator("#toast")).toHaveText("Saved on this phone");
+});
+
+test("zooms the frequency range with buttons, the mouse wheel, dragging and double-tap", async ({ page }) => {
+  await record(page, 1200);
+  const view = page.locator("#view");
+  const readout = page.locator("#readout");
+
+  await page.getByRole("button", { name: "Show 0 to 4 kHz" }).click();
+  await expect(readout).toContainText("0 to 4 kHz");
+  await expect(page.getByRole("button", { name: "Show 0 to 4 kHz" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Show 0 to 1 kHz" }).click();
+  await expect(readout).toContainText("0 to 1 kHz");
+  await expect(page.locator("#zoom-hint")).toBeVisible();
+
+  const box = (await view.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.9, { steps: 5 });
+  await page.mouse.up();
+  await expect(readout).not.toContainText("0 to 1 kHz");
+  await expect(page.getByRole("button", { name: "Show 0 to 1 kHz" })).toHaveAttribute("aria-pressed", "false");
+
+  await page.getByRole("button", { name: "Show the full frequency range" }).click();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.8);
+  await page.mouse.wheel(0, -400);
+  await expect(page.getByRole("button", { name: "Show the full frequency range" })).toHaveAttribute("aria-pressed", "false");
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Show the full frequency range" })).toHaveAttribute("aria-pressed", "false");
+  await view.dblclick({ position: { x: box.width / 2, y: box.height / 2 } });
+  await expect(page.getByRole("button", { name: "Show the full frequency range" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("fits the screen without sideways scrolling", async ({ page }) => {
