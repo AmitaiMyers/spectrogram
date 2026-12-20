@@ -182,9 +182,12 @@ test("shows saved recordings at full time detail and scrolls through them", asyn
   await expect(timeReadout).not.toHaveText(initial!);
   const zoomedIn = await timeReadout.textContent();
 
-  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
+  // Drag towards whichever end of the recording still has room to scroll.
+  const atStart = zoomedIn!.startsWith("0s ");
+  const [from, to] = atStart ? [0.8, 0.2] : [0.2, 0.8];
+  await page.mouse.move(box.x + box.width * from, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.move(box.x + box.width * to, box.y + box.height / 2, { steps: 5 });
   await page.mouse.up();
   await expect(timeReadout).not.toHaveText(zoomedIn!);
   await expect.poll(() => litFraction(page)).toBeGreaterThan(0.001);
