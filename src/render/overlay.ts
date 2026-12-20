@@ -13,6 +13,30 @@ export interface OverlayState {
   time: { window: TimeWindow; durationSec: number } | null;
   /** Measuring cursor position (0..1 from left, 0..1 from bottom) and its harmonics' heights. */
   cursor: { x: number; y: number; harmonics: { multiple: number; y: number }[] } | null;
+  /** Selection box in view fractions (x from left, y from bottom), possibly partly off screen. */
+  selection: { x0: number; x1: number; y0: number; y1: number } | null;
+}
+
+const OUTSIDE_SELECTION = "rgba(0,0,0,0.45)";
+const SELECTION_EDGE = "rgba(94,231,255,0.95)";
+
+function drawSelection(ctx: CanvasRenderingContext2D, width: number, height: number, box: NonNullable<OverlayState["selection"]>): void {
+  const left = Math.max(box.x0, 0) * width;
+  const right = Math.min(box.x1, 1) * width;
+  const top = (1 - Math.min(box.y1, 1)) * height;
+  const bottom = (1 - Math.max(box.y0, 0)) * height;
+  ctx.fillStyle = OUTSIDE_SELECTION;
+  if (right <= left || bottom <= top) {
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+  ctx.fillRect(0, 0, width, top);
+  ctx.fillRect(0, bottom, width, height - bottom);
+  ctx.fillRect(0, top, left, bottom - top);
+  ctx.fillRect(right, top, width - right, bottom - top);
+  ctx.strokeStyle = SELECTION_EDGE;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(left + 0.75, top + 0.75, right - left - 1.5, bottom - top - 1.5);
 }
 
 /** Matches --color-secondary in styles.css. */
@@ -107,6 +131,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
     ctx.stroke();
     drawLabel(ctx, `${formatFrequency(frequency)}Hz`, 5, labelY);
   }
+  if (state.selection !== null) drawSelection(ctx, width, height, state.selection);
   if (state.time !== null) drawTimeAxis(ctx, width, height, state.time);
   if (state.cursor !== null) drawCursor(ctx, width, height, state.cursor);
 

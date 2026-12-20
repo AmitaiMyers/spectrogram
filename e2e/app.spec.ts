@@ -244,6 +244,36 @@ test("measures frequency, note and level where you tap", async ({ page }) => {
   await expect(card).toBeHidden();
 });
 
+test("selects a time and frequency box, shows its statistics, loops and exports it", async ({ page }) => {
+  await page.locator("#import-file").setInputFiles("e2e/fixtures/tone-1khz.wav");
+  await expectSavedDrawn(page);
+  await page.getByRole("button", { name: "Show 0 to 4 kHz" }).click();
+  await page.getByRole("button", { name: "Select" }).click();
+  await expect(page.getByRole("button", { name: "Select" })).toHaveAttribute("aria-pressed", "true");
+
+  const box = (await page.locator("#view").boundingBox())!;
+  // From 0.2 s to 1.2 s (10 to 60 px at 50 columns a second), and from 500 Hz to 2 kHz.
+  await page.mouse.move(box.x + 10, box.y + box.height * (1 - 2000 / 4000));
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + box.height * (1 - 500 / 4000), { steps: 6 });
+  await page.mouse.up();
+
+  const panel = page.locator("#selection-panel");
+  await expect(panel).toBeVisible();
+  await expect(page.locator("#selection-stats")).toContainText(/Peak (9\d\d|1,0\d\d) Hz \(B5/);
+  await expect(page.getByRole("button", { name: "Export clip" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Loop play" }).click();
+  await expect(page.getByRole("button", { name: "Stop loop" })).toBeVisible();
+  await page.getByRole("button", { name: "Stop loop" }).click();
+
+  const [clip] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export clip" }).click()]);
+  expect(clip.suggestedFilename()).toMatch(/^tone-1khz .*\.wav$/);
+
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(panel).toBeHidden();
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

@@ -18,6 +18,11 @@ import { buildColormap } from "./render/colormap";
 import { MaxPooler, levelToDb, quantizeDb } from "./render/levels";
 import { binForFrequency, harmonicsInView, positionOfFrequency } from "./render/cursor";
 import { formatNote } from "./audio/music";
+import { isUsableSelection, normalizeSelection, selectionStats, type Selection, type SelectionStats } from "./analysis/selection";
+import { connectBand, renderSelection } from "./audio/bandAudio";
+import { drawSpectrumChart } from "./render/spectrumChart";
+import type { SpectrogramImage } from "./render/levels";
+import { formatHz } from "./render/scale";
 import { drawOverlay } from "./render/overlay";
 import { displayMaxFrequency } from "./render/scale";
 import { QUICK_RANGES, clampView, matchingQuickRange, quickRangeView, type FrequencyView } from "./render/zoom";
@@ -55,6 +60,13 @@ const ui = {
   cursorCard: element("cursor-card", HTMLDivElement),
   cursorText: element("cursor-text", HTMLParagraphElement),
   cursorClose: element("cursor-close", HTMLButtonElement),
+  selectMode: element("select-mode", HTMLButtonElement),
+  selectionPanel: element("selection-panel", HTMLDivElement),
+  selectionStats: element("selection-stats", HTMLParagraphElement),
+  selectionChart: element("selection-chart", HTMLCanvasElement),
+  selectionLoop: element("selection-loop", HTMLButtonElement),
+  selectionExport: element("selection-export", HTMLButtonElement),
+  selectionClear: element("selection-clear", HTMLButtonElement),
   zoomHint: element("zoom-hint", HTMLParagraphElement),
   ranges: element("ranges", HTMLDivElement),
   statusChip: element("status-chip", HTMLSpanElement),
@@ -115,6 +127,11 @@ interface SavedScreen {
   sampleRate: number;
   /** Recording time per image column, or null when the recording is shorter than one analysis window. */
   secondsPerColumn: number | null;
+  /** The analysed spectrogram, for reading statistics; null when too short to analyse. */
+  image: SpectrogramImage | null;
+  /** A box drawn in select mode, and its band-filtered audio once rendered (for sharing). */
+  selection: Selection | null;
+  selectionClip: Blob | null;
   /** The visible stretch of the recording. */
   time: TimeWindow;
 }
@@ -124,7 +141,21 @@ let screen: Screen = { kind: "empty" };
 /** True while a tap's work (starting, saving, opening) is running. */
 let pending = false;
 let analyzing = false;
-let playback: { source: AudioBufferSourceNode; startedAt: number } | null = null;
+interface Playback {
+  source: AudioBufferSourceNode;
+  startedAt: number;
+  /** Set while looping a selection: playback repeats this stretch. */
+  loop: { startSec: number; endSec: number } | null;
+}
+let playback: Playback | null = null;
+let selectMode = false;
+
+/** Seconds into the recording that playback has reached. */
+function playTime(active: Playback): number {
+  const elapsed = context.currentTime - active.startedAt;
+  if (active.loop === null) return elapsed;
+  return active.loop.startSec + (elapsed % (active.loop.endSec - active.loop.startSec));
+}
 
 /**
  * The measuring cursor. On a saved recording it sticks to a moment in time; on the live
@@ -174,7 +205,7 @@ function viewWidth(): number {
 /** Where the playhead is in the visible window (0..1), or null when not playing or off screen. */
 function playheadPosition(saved: SavedScreen): number | null {
   if (playback === null) return null;
-  const position = (context.currentTime - playback.startedAt - saved.time.startSec) / saved.time.spanSec;
+  const position = (playTime(playback) - saved.time.startSec) / saved.time.spanSec;
   return position >= 0 && position <= 1 ? position : null;
 }
 
@@ -212,13 +243,16 @@ function render(): void {
   const saved = screen.kind === "saved" ? screen : null;
   if (saved !== null) {
     const durationSec = durationOf(saved);
-    if (playback !== null) saved.time = followPlayhead(saved.time, context.currentTime - playback.startedAt, durationSec, viewWidth());
+    if (playback !== null) saved.time = followPlayhead(saved.time, playTime(playback), durationSec, viewWidth());
     saved.time = clampTime(saved.time, durationSec, viewWidth());
     const end = Math.min(saved.time.startSec + saved.time.spanSec, durationSec);
     ui.timeReadout.textContent = `${formatSeconds(saved.time.startSec)} to ${formatSeconds(end)} of ${formatSeconds(durationSec)} · drag sideways to scroll`;
   }
   ui.timeReadout.hidden = saved === null;
   ui.savedActions.hidden = saved === null;
+  ui.selectMode.setAttribute("aria-pressed", String(selectMode));
+  ui.selectMode.disabled = saved === null || saved.image === null;
+  renderSelectionPanel(saved);
   ui.shareImage.disabled = saved === null || saved.secondsPerColumn === null || analyzing;
 
   const drawn = screen.kind === "live" || (saved !== null && saved.secondsPerColumn !== null);
@@ -241,6 +275,7 @@ function render(): void {
     playhead: saved === null ? null : playheadPosition(saved),
     time: saved === null ? null : { window: saved.time, durationSec: durationOf(saved) },
     cursor: cursorOnScreen(view),
+    selection: saved === null || saved.selection === null ? null : selectionBox(saved, saved.selection, view),
   });
   ui.view.setAttribute("aria-label", `Spectrogram, ${ui.viewTitle.textContent}, ${formatRange(view)}`);
   renderCursorCard(view, analysisRate / 2);
@@ -409,8 +444,10 @@ async function analyzeSaved(): Promise<void> {
     const image = analyzeSamples(shown.samples, shown.sampleRate, settings.analysis, maxColumns);
     renderer.showImage(image);
     shown.secondsPerColumn = image.secondsPerColumn;
+    shown.image = image;
   } else {
     shown.secondsPerColumn = null;
+    shown.image = null;
     ui.placeholder.firstElementChild!.textContent = "This recording is shorter than the window size. Pick a smaller one in Settings.";
   }
   analyzing = false;
@@ -428,7 +465,18 @@ async function showSaved(
   sampleRate: number,
 ): Promise<void> {
   const time = initialTime(samples.length / sampleRate, viewWidth());
-  screen = { kind: "saved", recording, audio, samples, sampleRate, secondsPerColumn: null, time };
+  screen = {
+    kind: "saved",
+    recording,
+    audio,
+    samples,
+    sampleRate,
+    secondsPerColumn: null,
+    image: null,
+    selection: null,
+    selectionClip: null,
+    time,
+  };
   cursor = null;
   ui.viewTitle.textContent = `${recordingTitle(recording)} · ${formatDuration(recording.durationSeconds)}`;
   markSelected(recording.id);
@@ -595,19 +643,112 @@ function stopPlayback(): void {
   render();
 }
 
-async function startPlayback(): Promise<void> {
-  if (screen.kind !== "saved") throw new Error("Open a recording before playing");
+/** Plays the whole recording, or loops the selection's stretch and band when `loop` is set. */
+async function startPlayback(loop: Selection | null): Promise<void> {
+  const saved = savedOnScreen();
+  stopPlayback();
   const running = await tapRunningContext();
-  const buffer = running.createBuffer(1, screen.samples.length, screen.sampleRate);
-  buffer.copyToChannel(screen.samples, 0);
+  const buffer = running.createBuffer(1, saved.samples.length, saved.sampleRate);
+  buffer.copyToChannel(saved.samples, 0);
   const source = running.createBufferSource();
   source.buffer = buffer;
-  source.connect(running.destination);
-  source.onended = stopPlayback;
-  source.start();
-  playback = { source, startedAt: running.currentTime };
+  if (loop === null) {
+    source.connect(running.destination);
+    source.onended = stopPlayback;
+    source.start();
+  } else {
+    connectBand(running, source, loop, saved.sampleRate / 2).connect(running.destination);
+    source.loop = true;
+    source.loopStart = loop.startSec;
+    source.loopEnd = loop.endSec;
+    source.start(0, loop.startSec);
+  }
+  playback = { source, startedAt: running.currentTime, loop: loop === null ? null : { startSec: loop.startSec, endSec: loop.endSec } };
   requestRender();
 }
+
+// ---------- Selection ----------
+
+/** The selection as fractions of the view, for drawing. */
+function selectionBox(saved: SavedScreen, selection: Selection, view: FrequencyView): { x0: number; x1: number; y0: number; y1: number } {
+  return {
+    x0: (selection.startSec - saved.time.startSec) / saved.time.spanSec,
+    x1: (selection.endSec - saved.time.startSec) / saved.time.spanSec,
+    y0: positionOfFrequency(selection.minHz, view),
+    y1: positionOfFrequency(selection.maxHz, view),
+  };
+}
+
+/** Recording time and frequency under a point of the view. */
+function pointAt(saved: SavedScreen, x: number, y: number): { sec: number; hz: number } {
+  const { view } = currentView();
+  return { sec: saved.time.startSec + x * saved.time.spanSec, hz: view.minHz + y * (view.maxHz - view.minHz) };
+}
+
+let selectionAnchor: { sec: number; hz: number } | null = null;
+
+function setSelection(saved: SavedScreen, selection: Selection | null): void {
+  if (playback !== null && playback.loop !== null) stopPlayback();
+  saved.selection = selection;
+  saved.selectionClip = null;
+  requestRender();
+  if (selection === null) return;
+  // Render the clip now, so Export can open the share sheet straight from the tap.
+  void renderSelection(saved.samples, saved.sampleRate, selection).then((clip) => {
+    if (screen !== saved || saved.selection !== selection) return; // selection changed meanwhile
+    saved.selectionClip = encodeWav(clip, saved.sampleRate);
+    requestRender();
+  });
+}
+
+/** Statistics for the last selection shown; recomputed only when the selection or the analysis changes. */
+let statsCache: { selection: Selection; image: SpectrogramImage; stats: SelectionStats } | null = null;
+
+function statsFor(saved: SavedScreen, selection: Selection, image: SpectrogramImage): SelectionStats {
+  if (statsCache === null || statsCache.selection !== selection || statsCache.image !== image) {
+    const nyquist = saved.sampleRate / settings.analysis.decimation / 2;
+    statsCache = { selection, image, stats: selectionStats(image, nyquist, selection) };
+  }
+  return statsCache.stats;
+}
+
+function renderSelectionPanel(saved: SavedScreen | null): void {
+  const selection = saved === null ? null : saved.selection;
+  ui.selectionPanel.hidden = selection === null || saved === null || saved.image === null || selectionAnchor !== null;
+  if (selection === null || saved === null || saved.image === null || selectionAnchor !== null) return;
+  const stats = statsFor(saved, selection, saved.image);
+  const length = selection.endSec - selection.startSec;
+  ui.selectionStats.textContent =
+    `${formatSeconds(selection.startSec)} to ${formatSeconds(selection.endSec)} (${formatDuration(length)}) · ${formatHz(selection.minHz)} to ${formatHz(selection.maxHz)}\n` +
+    `Peak ${Math.round(stats.peakHz).toLocaleString()} Hz (${formatNote(Math.max(stats.peakHz, 1))}) at ${Math.round(stats.peakDb)} dBFS · ` +
+    `peak width ${formatHz(stats.peakWidthHz)} · average ${Math.round(stats.meanDb)} dBFS`;
+  drawSpectrumChart(
+    ui.selectionChart,
+    [{ points: stats.spectrum, color: "#5ee7ff", label: "Selection" }],
+    { minHz: selection.minHz, maxHz: selection.maxHz },
+    { frequencyHz: stats.peakHz, color: "#f7a35c" },
+  );
+  const looping = playback !== null && playback.loop !== null;
+  ui.selectionLoop.textContent = looping ? "Stop loop" : "Loop play";
+  ui.selectionExport.disabled = saved.selectionClip === null;
+}
+
+ui.selectMode.addEventListener("click", () => {
+  selectMode = !selectMode;
+  requestRender();
+});
+ui.selectionClear.addEventListener("click", () => setSelection(savedOnScreen(), null));
+ui.selectionLoop.addEventListener("click", () => {
+  const saved = savedOnScreen();
+  if (playback !== null && playback.loop !== null) stopPlayback();
+  else void startPlayback(saved.selection);
+});
+ui.selectionExport.addEventListener("click", () => {
+  const saved = savedOnScreen();
+  if (saved.selectionClip === null || saved.selection === null) throw new Error("The clip is still being prepared");
+  const name = `${fileBaseName(saved.recording)} ${formatSeconds(saved.selection.startSec)}-${formatSeconds(saved.selection.endSec)}.wav`;
+  void shareFiles([new File([saved.selectionClip], safeFileName(name), { type: "audio/wav" })], recordingTitle(saved.recording));
+});
 
 // ---------- Settings ----------
 
@@ -685,12 +826,29 @@ attachViewGestures(
     },
   },
   placeCursor,
+  {
+    active: () => selectMode && screen.kind === "saved" && screen.image !== null,
+    begin: (x, y) => {
+      selectionAnchor = pointAt(savedOnScreen(), x, y);
+    },
+    update: (x, y) => {
+      const saved = savedOnScreen();
+      if (selectionAnchor === null) throw new Error("Selection update before it began");
+      saved.selection = normalizeSelection(selectionAnchor, pointAt(saved, x, y), durationOf(saved), currentView().limitHz);
+      requestRender();
+    },
+    finish: () => {
+      const saved = savedOnScreen();
+      selectionAnchor = null;
+      setSelection(saved, saved.selection !== null && isUsableSelection(saved.selection) ? saved.selection : null);
+    },
+  },
 );
 
 // ---------- Wiring ----------
 
 ui.record.addEventListener("click", () => void (screen.kind === "live" ? stopRecording() : startRecording()));
-ui.play.addEventListener("click", () => void (playback === null ? startPlayback() : stopPlayback()));
+ui.play.addEventListener("click", () => void (playback === null ? startPlayback(null) : stopPlayback()));
 new ResizeObserver(() => requestRender()).observe(ui.view);
 // Keep the recording timer ticking even in silence.
 window.setInterval(() => {

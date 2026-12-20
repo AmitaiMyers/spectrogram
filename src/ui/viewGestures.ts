@@ -23,11 +23,20 @@ export interface TimeTarget {
   reset(): void;
 }
 
+/** Drawing a selection box with one finger instead of scrolling. */
+export interface SelectTarget {
+  active(): boolean;
+  begin(x: number, y: number): void;
+  update(x: number, y: number): void;
+  finish(): void;
+}
+
 type PinchAxis = "frequency" | "time";
 
 /**
  * Touch and mouse control of the spectrogram view.
- * - One finger / mouse drag: up-down moves through frequencies, sideways scrolls the recording.
+ * - One finger / mouse drag: up-down moves through frequencies, sideways scrolls the recording;
+ *   in select mode it draws a selection box instead.
  * - Two-finger pinch: held up-down zooms frequency, held sideways zooms time.
  * - Mouse wheel: zooms frequency; sideways wheel or Shift+wheel scrolls time;
  *   Ctrl+wheel (also a trackpad pinch) zooms time.
@@ -40,11 +49,13 @@ export function attachViewGestures(
   frequency: FrequencyTarget,
   time: TimeTarget,
   onTap: (x: number, y: number) => void,
+  select: SelectTarget,
 ): void {
   const pointers = new Map<number, { x: number; y: number }>();
   let moved = 0;
   let pinchAxis: PinchAxis | null = null;
   let lastTap: { time: number; x: number; y: number } | null = null;
+  let selecting = false;
 
   const rect = () => element.getBoundingClientRect();
   const verticalPosition = (clientY: number) => 1 - (clientY - rect().top) / rect().height;
@@ -54,8 +65,16 @@ export function attachViewGestures(
     if (event.target instanceof Element && event.target.closest("[data-gesture-ignore]") !== null) return;
     element.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.size === 1) moved = 0;
-    if (pointers.size === 2) pinchAxis = null;
+    if (pointers.size === 1) {
+      moved = 0;
+      selecting = select.active();
+      if (selecting) select.begin(horizontalPosition(event.clientX), verticalPosition(event.clientY));
+    }
+    if (pointers.size === 2) {
+      pinchAxis = null;
+      if (selecting) select.finish();
+      selecting = false;
+    }
   });
 
   const drag = (dx: number, dy: number) => {
@@ -96,7 +115,8 @@ export function attachViewGestures(
     const next = { x: event.clientX, y: event.clientY };
     if (pointers.size === 1) {
       moved += Math.abs(next.x - previous.x) + Math.abs(next.y - previous.y);
-      drag(next.x - previous.x, next.y - previous.y);
+      if (selecting) select.update(horizontalPosition(next.x), verticalPosition(next.y));
+      else drag(next.x - previous.x, next.y - previous.y);
     } else if (pointers.size === 2) {
       moved += TAP_SLOP_PX;
       const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)![1];
@@ -107,6 +127,10 @@ export function attachViewGestures(
 
   const release = (event: PointerEvent) => {
     if (!pointers.delete(event.pointerId) || pointers.size > 0) return;
+    if (selecting) {
+      selecting = false;
+      select.finish();
+    }
     if (moved > TAP_SLOP_PX) {
       lastTap = null;
       return;
@@ -127,6 +151,10 @@ export function attachViewGestures(
   element.addEventListener("pointerup", release);
   element.addEventListener("pointercancel", (event) => {
     pointers.delete(event.pointerId);
+    if (selecting && pointers.size === 0) {
+      selecting = false;
+      select.finish();
+    }
   });
 
   element.addEventListener(

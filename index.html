@@ -84,6 +84,45 @@
               </svg>
               Share image
             </button>
+            <button
+              id="select-mode"
+              class="chip-button"
+              type="button"
+              aria-pressed="false"
+            >
+              <svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" />
+              </svg>
+              Select
+            </button>
+          </div>
+          <div id="selection-panel" class="selection-panel" hidden>
+            <div class="selection-head">
+              <h3>Selection</h3>
+              <button id="selection-clear" class="text-button" type="button">
+                Clear
+              </button>
+            </div>
+            <p id="selection-stats" class="selection-stats"></p>
+            <canvas
+              id="selection-chart"
+              class="selection-chart"
+              role="img"
+              aria-label="Average spectrum of the selection"
+            ></canvas>
+            <div class="action-row">
+              <button id="selection-loop" class="chip-button" type="button">
+                Loop play
+              </button>
+              <button
+                id="selection-export"
+                class="chip-button"
+                type="button"
+                disabled
+              >
+                Export clip
+              </button>
+            </div>
           </div>
           <p id="readout" class="readout"></p>
           <p id="time-readout" class="readout" hidden></p>
