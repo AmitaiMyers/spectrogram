@@ -364,12 +364,21 @@ async function openRecording(id: string): Promise<void> {
   await showSaved(summary, audio, audioBufferToMono(buffer), buffer.sampleRate);
 }
 
-/** Decodes a picked file, keeps the original file as the recording's audio, and opens it. */
-async function importFile(file: File): Promise<void> {
+/**
+ * Decodes a picked file, keeps the original file as the recording's audio, and opens it.
+ * A file that is not audio is the user's pick, not a bug: it is reported and skipped.
+ */
+async function importFile(file: File): Promise<boolean> {
   const mimeType = mimeTypeForFile(file.name, file.type);
-  const buffer = await context.decodeAudioData(await file.arrayBuffer()).catch(() => {
-    throw new Error(`"${file.name}" could not be read as audio`);
-  });
+  const decoded = await context.decodeAudioData(await file.arrayBuffer()).then(
+    (buffer) => buffer,
+    () => null,
+  );
+  if (decoded === null) {
+    showToast(`"${file.name}" could not be read as audio`, "error");
+    return false;
+  }
+  const buffer = decoded;
   const recording: RecordingSummary = {
     ...EMPTY_DETAILS,
     name: baseName(file.name),
@@ -383,6 +392,7 @@ async function importFile(file: File): Promise<void> {
   await store.save({ ...recording, audio });
   await refreshList();
   await showSaved(recording, audio, audioBufferToMono(buffer), buffer.sampleRate);
+  return true;
 }
 
 async function importFiles(files: File[]): Promise<void> {
@@ -390,10 +400,13 @@ async function importFiles(files: File[]): Promise<void> {
   stopPlayback();
   pending = true;
   syncControls();
-  for (const file of files) await importFile(file);
+  let imported = 0;
+  for (const file of files) if (await importFile(file)) imported++;
   pending = false;
-  await navigator.storage.persist();
-  showToast(files.length === 1 ? "Imported" : `Imported ${files.length} files`, "success");
+  if (imported > 0) {
+    await navigator.storage.persist();
+    if (imported === files.length) showToast(imported === 1 ? "Imported" : `Imported ${imported} files`, "success");
+  }
   render();
 }
 
