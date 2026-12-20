@@ -382,7 +382,34 @@ test("pins a reference spectrum and compares recordings and live sound with it",
   await expect(page.getByLabel("Compare with")).toContainText("No references yet");
 });
 
-test("identifies sounds in a recording @webkit", async ({ page }) => {
+test("runs the sound model in this browser @webkit", async ({ page }) => {
+  test.setTimeout(120_000);
+  // Loads MediaPipe straight from node_modules, so the model is checked in WebKit even though
+  // headless WebKit cannot decode the imported file the way the app does.
+  await page.route("**/test-mediapipe.mjs", (route) =>
+    route.fulfill({ path: "node_modules/@mediapipe/tasks-audio/audio_bundle.mjs", contentType: "text/javascript" }),
+  );
+  await page.goto("/spectrogram/");
+  const result = await page.evaluate(async () => {
+    try {
+      const { AudioClassifier, FilesetResolver } = await import("/spectrogram/test-mediapipe.mjs" as string);
+      const runtime = await FilesetResolver.forAudioTasks("/spectrogram/sound-model/runtime");
+      const classifier = await AudioClassifier.createFromOptions(runtime, {
+        baseOptions: { modelAssetPath: "/spectrogram/sound-model/yamnet.tflite" },
+        maxResults: 1,
+      });
+      const tone = new Float32Array(16000 * 2).map((_, i) => 0.5 * Math.sin((2 * Math.PI * 1000 * i) / 16000));
+      const top = classifier.classify(tone, 16000)[0].classifications[0].categories[0];
+      return `${top.categoryName} ${top.score.toFixed(2)}`;
+    } catch (error) {
+      return `ERROR ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`;
+    }
+  });
+  console.log(`[${test.info().project.name}] sound model: ${result}`);
+  expect(result).not.toMatch(/^ERROR/);
+});
+
+test("identifies sounds in a recording", async ({ page }) => {
   test.setTimeout(120_000);
   await page.locator("#import-file").setInputFiles("e2e/fixtures/tone-1khz.wav");
   await expect(page.locator("#view-title")).toContainText(" s");
