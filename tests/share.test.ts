@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dataUrlToBlob, fileExtension, safeFileName, timestampName } from "../src/ui/share";
+import { baseName, dataUrlToBlob, fileExtension, mimeTypeForFile, safeFileName, timestampName } from "../src/ui/share";
 
 describe("sharing helpers", () => {
   it("maps audio types to file extensions", () => {
@@ -7,6 +7,15 @@ describe("sharing helpers", () => {
     expect(fileExtension("audio/webm;codecs=opus")).toBe("webm");
     expect(fileExtension("audio/x-m4a")).toBe("m4a");
     expect(() => fileExtension("video/quicktime")).toThrow();
+  });
+
+  it("works out the type of picked files", () => {
+    expect(mimeTypeForFile("a.m4a", "audio/x-m4a")).toBe("audio/x-m4a");
+    expect(mimeTypeForFile("Birds.MP3", "")).toBe("audio/mpeg");
+    expect(mimeTypeForFile("take.wav", "")).toBe("audio/wav");
+    expect(() => mimeTypeForFile("notes.txt", "")).toThrow(/not a supported audio file/);
+    expect(baseName("Birds at dawn.m4a")).toBe("Birds at dawn");
+    expect(baseName(".hidden")).toBe(".hidden");
   });
 
   it("cleans file names", () => {

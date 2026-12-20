@@ -360,6 +360,18 @@ input {
 }
 
 /* Library */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-6) 0 var(--space-3);
+}
+
+.section-head .section-title {
+  margin: 0;
+}
+
 .section-title {
   font-size: var(--text-md);
   font-weight: 600;

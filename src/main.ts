@@ -22,7 +22,7 @@ import { QUICK_RANGES, clampView, matchingQuickRange, quickRangeView, type Frequ
 import { WebGLSpectrogram } from "./render/webglSpectrogram";
 import { EMPTY_DETAILS, RecordingStore, displayName, type RecordingSummary } from "./storage/recordings";
 import { composeSpectrogramImage } from "./render/exportImage";
-import { dataUrlToBlob, fileExtension, safeFileName, shareFiles, timestampName } from "./ui/share";
+import { baseName, dataUrlToBlob, fileExtension, mimeTypeForFile, safeFileName, shareFiles, timestampName } from "./ui/share";
 import { describeView, formatClock, formatDuration, formatRange, formatRecordedAt, zoomDetailHint } from "./ui/format";
 import { createSettingsPanel } from "./ui/settingsPanel";
 import { attachViewGestures } from "./ui/viewGestures";
@@ -48,6 +48,8 @@ const ui = {
   savedActions: element("saved-actions", HTMLDivElement),
   shareAudio: element("share-audio", HTMLButtonElement),
   shareImage: element("share-image", HTMLButtonElement),
+  importButton: element("import", HTMLButtonElement),
+  importFile: element("import-file", HTMLInputElement),
   zoomHint: element("zoom-hint", HTMLParagraphElement),
   ranges: element("ranges", HTMLDivElement),
   statusChip: element("status-chip", HTMLSpanElement),
@@ -361,6 +363,46 @@ async function openRecording(id: string): Promise<void> {
   const { audio, ...summary } = recording;
   await showSaved(summary, audio, audioBufferToMono(buffer), buffer.sampleRate);
 }
+
+/** Decodes a picked file, keeps the original file as the recording's audio, and opens it. */
+async function importFile(file: File): Promise<void> {
+  const mimeType = mimeTypeForFile(file.name, file.type);
+  const buffer = await context.decodeAudioData(await file.arrayBuffer()).catch(() => {
+    throw new Error(`"${file.name}" could not be read as audio`);
+  });
+  const recording: RecordingSummary = {
+    ...EMPTY_DETAILS,
+    name: baseName(file.name),
+    id: crypto.randomUUID(),
+    createdAt: Date.now(),
+    durationSeconds: buffer.duration,
+    sampleRate: buffer.sampleRate,
+    mimeType,
+  };
+  const audio = new Blob([file], { type: mimeType });
+  await store.save({ ...recording, audio });
+  await refreshList();
+  await showSaved(recording, audio, audioBufferToMono(buffer), buffer.sampleRate);
+}
+
+async function importFiles(files: File[]): Promise<void> {
+  if (screen.kind === "live" || pending) return;
+  stopPlayback();
+  pending = true;
+  syncControls();
+  for (const file of files) await importFile(file);
+  pending = false;
+  await navigator.storage.persist();
+  showToast(files.length === 1 ? "Imported" : `Imported ${files.length} files`, "success");
+  render();
+}
+
+ui.importButton.addEventListener("click", () => ui.importFile.click());
+ui.importFile.addEventListener("change", () => {
+  const files = [...ui.importFile.files!];
+  ui.importFile.value = "";
+  void importFiles(files);
+});
 
 async function deleteRecording(id: string): Promise<void> {
   if (!confirm("Delete this recording? This can't be undone.")) return;

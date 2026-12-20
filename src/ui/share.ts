@@ -17,6 +17,21 @@ const EXTENSIONS: Record<string, string> = {
   "image/png": "png",
 };
 
+/** MIME type of a picked file; iPhone sometimes leaves `type` empty, so fall back to the extension. */
+export function mimeTypeForFile(name: string, type: string): string {
+  if (type !== "") return type;
+  const extension = name.split(".").pop()!.toLowerCase();
+  const match = Object.entries(EXTENSIONS).find(([mime, ext]) => ext === extension && mime.startsWith("audio/"));
+  if (match === undefined) throw new Error(`"${name}" is not a supported audio file`);
+  return match[0];
+}
+
+/** A file name without its extension: "Birds.m4a" -> "Birds". */
+export function baseName(fileName: string): string {
+  const dot = fileName.lastIndexOf(".");
+  return dot > 0 ? fileName.slice(0, dot) : fileName;
+}
+
 /** File extension for a MIME type such as "audio/webm;codecs=opus". */
 export function fileExtension(mimeType: string): string {
   const base = mimeType.split(";")[0]!.trim().toLowerCase();

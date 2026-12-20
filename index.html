@@ -173,8 +173,27 @@
       </p>
 
       <section class="library" aria-labelledby="library-title">
-        <h2 id="library-title" class="section-title">Saved on this phone</h2>
-        <p id="empty-list" class="muted">Your recordings will appear here.</p>
+        <div class="section-head">
+          <h2 id="library-title" class="section-title">Saved on this phone</h2>
+          <button id="import" class="chip-button" type="button">
+            <svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 3v12M7 10l5 5 5-5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"
+              />
+            </svg>
+            Import audio
+          </button>
+          <input
+            id="import-file"
+            type="file"
+            accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.webm"
+            multiple
+            hidden
+          />
+        </div>
+        <p id="empty-list" class="muted">
+          Your recordings and imported audio files will appear here.
+        </p>
         <ul id="recordings" class="recordings"></ul>
       </section>
     </main>

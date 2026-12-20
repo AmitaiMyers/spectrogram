@@ -208,6 +208,22 @@ test("shares a recording's audio and its spectrogram image", async ({ page }) =>
   await expect(page.locator("#toast")).not.toHaveAttribute("data-tone", "error");
 });
 
+test("imports audio files and analyses them", async ({ page }) => {
+  await page.locator("#import-file").setInputFiles("e2e/fixtures/tone-1khz.wav");
+  await expect(page.locator("#toast")).toHaveText("Imported");
+  await expect(page.locator("#view-title")).toHaveText("tone-1khz · 1.5 s");
+  await expect(page.locator(".row-button")).toHaveCount(1);
+  await expect(page.locator(".row-button")).toContainText("tone-1khz");
+  await expectSavedDrawn(page);
+
+  const [audio] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Share audio" }).click()]);
+  expect(audio.suggestedFilename()).toBe("tone-1khz.wav");
+
+  await page.locator("#import-file").setInputFiles("e2e/fixtures/not-audio.wav");
+  await expect(page.locator("#toast")).toContainText("could not be read as audio");
+  await expect(page.locator(".row-button")).toHaveCount(1);
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
