@@ -72,11 +72,41 @@
               >
                 ♪ Notes
               </button>
+              <button
+                id="compare-toggle"
+                class="chip-button"
+                type="button"
+                aria-pressed="false"
+                aria-controls="compare-panel"
+              >
+                Compare
+              </button>
             </div>
             <span class="gesture-hint"
               >Tap to measure · pinch or drag to zoom · double-tap to
               reset</span
             >
+          </div>
+          <div id="compare-panel" class="compare-panel" hidden>
+            <div class="compare-head">
+              <label for="compare-with">Compare with</label>
+              <select id="compare-with"></select>
+            </div>
+            <canvas
+              id="compare-chart"
+              class="selection-chart"
+              role="img"
+              aria-label="Spectrum compared with the reference"
+            ></canvas>
+            <p id="compare-summary" class="selection-stats"></p>
+            <div class="action-row">
+              <button id="pin-reference" class="chip-button" type="button">
+                Pin as reference
+              </button>
+              <button id="remove-reference" class="chip-button" type="button">
+                Remove reference
+              </button>
+            </div>
           </div>
           <div id="live-meter" class="live-meter" hidden>
             <div class="meter-top">

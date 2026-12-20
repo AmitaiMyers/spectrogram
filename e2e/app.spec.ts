@@ -355,6 +355,31 @@ test("adds, labels, plays from and removes markers", async ({ page }) => {
   await expect(page.locator("#marker-list li")).toHaveCount(1);
 });
 
+test("pins a reference spectrum and compares recordings and live sound with it", async ({ page }) => {
+  await page.locator("#import-file").setInputFiles("e2e/fixtures/tone-1khz.wav");
+  await expectSavedDrawn(page);
+  await page.getByRole("button", { name: "Compare" }).click();
+  const summary = page.locator("#compare-summary");
+  await expect(summary).toContainText("Visible part in cyan");
+
+  await page.getByRole("button", { name: "Pin as reference" }).click();
+  await expect(page.locator("#toast")).toContainText('Pinned "tone-1khz');
+  await expect(summary).toContainText(/on average in this range/);
+  await expect(summary).toContainText("+0.0 dB");
+
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await page.waitForTimeout(1500);
+  await expect(summary).toContainText("Live sound (cyan) vs");
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expectSavedDrawn(page);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Compare" }).click();
+  await expect(page.getByLabel("Compare with")).toContainText("tone-1khz");
+  await page.getByRole("button", { name: "Remove reference" }).click();
+  await expect(page.getByLabel("Compare with")).toContainText("No references yet");
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

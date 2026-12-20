@@ -20,6 +20,8 @@ import { binForFrequency, harmonicsInView, positionOfFrequency } from "./render/
 import { formatNote } from "./audio/music";
 import { addMarker, markerTitle, relabelMarker, removeMarker } from "./analysis/markers";
 import type { Marker } from "./storage/recordings";
+import { MAX_REFERENCE_POINTS, SpectrumAverager, compareTraces, downsampleTrace, type Reference, type TracePoint } from "./analysis/compare";
+import { loadReferences, saveReferences } from "./storage/references";
 import { LevelMeter, METER_FLOOR_DB, dominantFrequency } from "./audio/levelMeter";
 import { isUsableSelection, normalizeSelection, selectionStats, type Selection, type SelectionStats } from "./analysis/selection";
 import { connectBand, renderSelection } from "./audio/bandAudio";
@@ -86,6 +88,13 @@ const ui = {
   markLive: element("mark-live", HTMLButtonElement),
   markSaved: element("mark-saved", HTMLButtonElement),
   markerList: element("marker-list", HTMLOListElement),
+  compareToggle: element("compare-toggle", HTMLButtonElement),
+  comparePanel: element("compare-panel", HTMLDivElement),
+  compareWith: element("compare-with", HTMLSelectElement),
+  compareChart: element("compare-chart", HTMLCanvasElement),
+  compareSummary: element("compare-summary", HTMLParagraphElement),
+  pinReference: element("pin-reference", HTMLButtonElement),
+  removeReference: element("remove-reference", HTMLButtonElement),
   statusChip: element("status-chip", HTMLSpanElement),
   record: element("record", HTMLButtonElement),
   play: element("play", HTMLButtonElement),
@@ -135,6 +144,8 @@ interface LiveScreen {
   meter: LevelMeter;
   /** Markers dropped while recording, saved with the recording. */
   markers: Marker[];
+  /** About a second of recent spectra averaged, for comparing live sound. */
+  average: SpectrumAverager;
   /** Loudest frequency in the newest frame. */
   dominant: { frequencyHz: number; db: number } | null;
 }
@@ -278,6 +289,7 @@ function render(): void {
   ui.selectMode.disabled = saved === null || saved.image === null;
   renderSelectionPanel(saved);
   renderMarkerList(saved);
+  renderCompare(saved);
   ui.shareImage.disabled = saved === null || saved.secondsPerColumn === null || analyzing;
 
   const drawn = screen.kind === "live" || (saved !== null && saved.secondsPerColumn !== null);
@@ -439,7 +451,10 @@ function startLiveAnalysis(): StreamingStft {
   const hzPerBin = deviceRate / settings.analysis.decimation / settings.analysis.fftSize;
   return new StreamingStft(settings.analysis, deviceRate, (spectrumDb, frameIndex) => {
     pooler.add(quantizeDb(spectrumDb, frameLevels), Math.floor(frameIndex * secondsPerFrame * COLUMNS_PER_SECOND));
-    if (screen.kind === "live") screen.dominant = dominantFrequency(spectrumDb, hzPerBin, DOMINANT_MIN_HZ);
+    if (screen.kind === "live") {
+      screen.dominant = dominantFrequency(spectrumDb, hzPerBin, DOMINANT_MIN_HZ);
+      screen.average.push(spectrumDb);
+    }
   });
 }
 
@@ -454,7 +469,7 @@ async function startRecording(): Promise<void> {
     screen.stft.push(samples);
     requestRender();
   });
-  screen = { kind: "live", capture, stft: startLiveAnalysis(), startedAt: performance.now(), meter: new LevelMeter(), markers: [], dominant: null };
+  screen = { kind: "live", capture, stft: startLiveAnalysis(), startedAt: performance.now(), meter: new LevelMeter(), markers: [], average: new SpectrumAverager(LIVE_AVERAGE_SMOOTHING), dominant: null };
   cursor = null;
   pending = false;
   ui.viewTitle.textContent = "Recording";
@@ -796,6 +811,105 @@ ui.markLive.addEventListener("click", () => {
   const timeSec = (performance.now() - screen.startedAt) / 1000;
   screen.markers = addMarker(screen.markers, timeSec, crypto.randomUUID());
   showToast(`Marked ${formatClock(timeSec)}`, "success");
+});
+
+// ---------- Compare with a reference ----------
+
+/** Share of each new live frame in the running average: about a second of memory at typical frame rates. */
+const LIVE_AVERAGE_SMOOTHING = 0.015;
+let references: Reference[] = loadReferences();
+let compareOpen = false;
+let selectedReferenceId: string | null = references.length > 0 ? references[0]!.id : null;
+/** Average spectrum of the visible stretch, recomputed only when the stretch or the analysis changes. */
+let visibleTraceCache: { image: SpectrogramImage; startSec: number; spanSec: number; trace: TracePoint[] } | null = null;
+
+/** The spectrum being compared: the selection, else the visible stretch, else the live average. */
+function currentTrace(saved: SavedScreen | null): { trace: TracePoint[]; label: string } | null {
+  if (screen.kind === "live") {
+    const hzPerBin = deviceRate / settings.analysis.decimation / settings.analysis.fftSize;
+    const trace = screen.average.trace(hzPerBin);
+    return trace === null ? null : { trace, label: "Live sound" };
+  }
+  if (saved === null || saved.image === null) return null;
+  if (saved.selection !== null) return { trace: statsFor(saved, saved.selection, saved.image).spectrum, label: "Selection" };
+  const { startSec, spanSec } = saved.time;
+  if (visibleTraceCache === null || visibleTraceCache.image !== saved.image || visibleTraceCache.startSec !== startSec || visibleTraceCache.spanSec !== spanSec) {
+    const nyquist = saved.sampleRate / settings.analysis.decimation / 2;
+    const window = { startSec, endSec: Math.min(startSec + spanSec, durationOf(saved)), minHz: 0, maxHz: nyquist };
+    visibleTraceCache = { image: saved.image, startSec, spanSec, trace: selectionStats(saved.image, nyquist, window).spectrum };
+  }
+  return { trace: visibleTraceCache.trace, label: "Visible part" };
+}
+
+function renderReferenceOptions(): void {
+  ui.compareWith.replaceChildren(
+    Object.assign(document.createElement("option"), { value: "", textContent: references.length === 0 ? "No references yet" : "None" }),
+    ...references.map((reference) => Object.assign(document.createElement("option"), { value: reference.id, textContent: reference.name })),
+  );
+  ui.compareWith.value = selectedReferenceId ?? "";
+}
+
+function renderCompare(saved: SavedScreen | null): void {
+  ui.compareToggle.setAttribute("aria-pressed", String(compareOpen));
+  ui.comparePanel.hidden = !compareOpen;
+  if (!compareOpen) return;
+  const current = currentTrace(saved);
+  const reference = references.find((r) => r.id === selectedReferenceId) ?? null;
+  ui.pinReference.disabled = current === null;
+  ui.removeReference.disabled = reference === null;
+  const { view } = currentView();
+  const traces = [];
+  if (reference !== null) traces.push({ points: reference.points, color: "#f7a35c", label: reference.name });
+  if (current !== null) traces.push({ points: current.trace, color: "#5ee7ff", label: current.label });
+  drawSpectrumChart(ui.compareChart, traces, view, null);
+  if (current === null) {
+    ui.compareSummary.textContent = "Record or open a recording to see its spectrum.";
+    return;
+  }
+  if (reference === null) {
+    ui.compareSummary.textContent = `${current.label} in cyan. Pin it as a reference to compare later recordings or live sound with it.`;
+    return;
+  }
+  const difference = compareTraces(current.trace, reference.points, view);
+  if (difference === null) {
+    ui.compareSummary.textContent = `"${reference.name}" has no data in this frequency range.`;
+    return;
+  }
+  const signed = (db: number) => `${db >= 0 ? "+" : "−"}${Math.abs(db).toFixed(1)} dB`;
+  ui.compareSummary.textContent =
+    `${current.label} (cyan) vs "${reference.name}" (amber): ${signed(difference.meanDb)} on average in this range.\n` +
+    `Largest difference ${signed(difference.largest.db)} at ${formatHz(difference.largest.frequencyHz)}.`;
+}
+
+ui.compareToggle.addEventListener("click", () => {
+  compareOpen = !compareOpen;
+  renderReferenceOptions();
+  requestRender();
+});
+ui.compareWith.addEventListener("change", () => {
+  selectedReferenceId = ui.compareWith.value === "" ? null : ui.compareWith.value;
+  requestRender();
+});
+ui.pinReference.addEventListener("click", () => {
+  const saved = screen.kind === "saved" ? screen : null;
+  const current = currentTrace(saved);
+  if (current === null) throw new Error("There is no spectrum to pin yet");
+  const name =
+    saved === null
+      ? `Live ${new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+      : `${recordingTitle(saved.recording)} · ${current.label.toLowerCase()}`;
+  const reference: Reference = { id: crypto.randomUUID(), name, createdAt: Date.now(), points: downsampleTrace(current.trace, MAX_REFERENCE_POINTS) };
+  references = saveReferences([reference, ...references]);
+  selectedReferenceId = reference.id;
+  renderReferenceOptions();
+  showToast(`Pinned "${name}"`, "success");
+  requestRender();
+});
+ui.removeReference.addEventListener("click", () => {
+  references = saveReferences(references.filter((r) => r.id !== selectedReferenceId));
+  selectedReferenceId = references.length > 0 ? references[0]!.id : null;
+  renderReferenceOptions();
+  requestRender();
 });
 
 // ---------- Selection ----------
