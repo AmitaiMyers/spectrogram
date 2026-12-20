@@ -69,6 +69,7 @@ const ui = {
   selectionClear: element("selection-clear", HTMLButtonElement),
   zoomHint: element("zoom-hint", HTMLParagraphElement),
   ranges: element("ranges", HTMLDivElement),
+  noteGrid: element("note-grid", HTMLButtonElement),
   statusChip: element("status-chip", HTMLSpanElement),
   record: element("record", HTMLButtonElement),
   play: element("play", HTMLButtonElement),
@@ -237,6 +238,7 @@ function render(): void {
   ui.zoomHint.textContent = hint;
   const rangeId = matchingQuickRange(view, limitHz);
   for (const button of rangeButtons) button.setAttribute("aria-pressed", String(button.dataset.range === rangeId));
+  ui.noteGrid.setAttribute("aria-pressed", String(settings.display.noteGrid));
   ui.busy.hidden = !analyzing;
   syncControls();
 
@@ -275,6 +277,7 @@ function render(): void {
     playhead: saved === null ? null : playheadPosition(saved),
     time: saved === null ? null : { window: saved.time, durationSec: durationOf(saved) },
     cursor: cursorOnScreen(view),
+    noteGrid: settings.display.noteGrid,
     selection: saved === null || saved.selection === null ? null : selectionBox(saved, saved.selection, view),
   });
   ui.view.setAttribute("aria-label", `Spectrogram, ${ui.viewTitle.textContent}, ${formatRange(view)}`);
@@ -808,6 +811,9 @@ const rangeButtons = QUICK_RANGES.map((range) => {
   return button;
 });
 ui.ranges.replaceChildren(...rangeButtons);
+ui.noteGrid.addEventListener("click", () =>
+  applySettings({ ...settings, display: { ...settings.display, noteGrid: !settings.display.noteGrid } }),
+);
 attachViewGestures(
   ui.view,
   { current: currentView, change: setView },

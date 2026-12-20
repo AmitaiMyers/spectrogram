@@ -21,6 +21,8 @@ export interface DisplaySettings {
   rangeDb: number;
   /** Visible frequency window; drawn clamped to what the analysis rate can show. */
   view: FrequencyView;
+  /** Piano-note lines over the spectrogram. */
+  noteGrid: boolean;
 }
 
 export interface Settings {
@@ -66,7 +68,7 @@ export const PRESETS: readonly Preset[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   analysis: { fftSize: 2048, window: "hann", overlap: 0.75, decimation: 1 },
-  display: { brightnessDb: 0, rangeDb: 90, view: { minHz: 0, maxHz: TARGET_MAX_FREQUENCY } },
+  display: { brightnessDb: 0, rangeDb: 90, view: { minHz: 0, maxHz: TARGET_MAX_FREQUENCY }, noteGrid: false },
 };
 
 export function hopSize(analysis: AnalysisSettings): number {
@@ -126,12 +128,16 @@ export function validateSettings(value: Settings): Settings {
       brightnessDb: assertInRange(display.brightnessDb, BRIGHTNESS_RANGE, "brightness"),
       rangeDb: assertInRange(display.rangeDb, RANGE_DB_RANGE, "contrast"),
       view: validateView(display.view),
+      noteGrid: assertOneOf(display.noteGrid, [true, false], "note grid"),
     },
   };
 }
 
-/** Settings are stored with a version so a future format change starts fresh instead of breaking. */
-const STORAGE_VERSION = 2;
+/**
+ * Settings are stored with a version. 2 -> 3 added the note grid (filled in on load);
+ * any older format starts fresh instead of breaking.
+ */
+const STORAGE_VERSION = 3;
 
 export function serializeSettings(settings: Settings): string {
   return JSON.stringify({ version: STORAGE_VERSION, settings: validateSettings(settings) });
@@ -140,6 +146,9 @@ export function serializeSettings(settings: Settings): string {
 export function parseStoredSettings(stored: string | null): Settings {
   if (stored === null) return DEFAULT_SETTINGS;
   const parsed = JSON.parse(stored) as { version: number; settings: Settings };
+  if (parsed.version === 2) {
+    return validateSettings({ ...parsed.settings, display: { ...parsed.settings.display, noteGrid: false } });
+  }
   if (parsed.version !== STORAGE_VERSION) return DEFAULT_SETTINGS;
   return validateSettings(parsed.settings);
 }

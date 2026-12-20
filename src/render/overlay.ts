@@ -1,6 +1,7 @@
 import { axisTicks, formatFrequency } from "./scale";
 import type { FrequencyView } from "./zoom";
 import { formatSeconds, timeTicks, type TimeWindow } from "./timeView";
+import { noteLines } from "./noteGrid";
 
 /** Matches --color-primary in styles.css. */
 const PLAYHEAD_COLOR = "#5ee7ff";
@@ -13,8 +14,30 @@ export interface OverlayState {
   time: { window: TimeWindow; durationSec: number } | null;
   /** Measuring cursor position (0..1 from left, 0..1 from bottom) and its harmonics' heights. */
   cursor: { x: number; y: number; harmonics: { multiple: number; y: number }[] } | null;
+  /** Piano-note lines instead of the Hz grid. */
+  noteGrid: boolean;
   /** Selection box in view fractions (x from left, y from bottom), possibly partly off screen. */
   selection: { x0: number; x1: number; y0: number; y1: number } | null;
+}
+
+const NOTE_LINE = "rgba(247,163,92,0.22)";
+const NOTE_LINE_STRONG = "rgba(247,163,92,0.55)";
+const NOTE_LABEL = "rgba(247,163,92,0.95)";
+
+function drawNoteGrid(ctx: CanvasRenderingContext2D, width: number, height: number, view: FrequencyView): void {
+  ctx.lineWidth = 1;
+  for (const line of noteLines(view, height)) {
+    const y = Math.round(height - ((line.frequencyHz - view.minHz) / (view.maxHz - view.minHz)) * height) + 0.5;
+    ctx.strokeStyle = line.strong ? NOTE_LINE_STRONG : NOTE_LINE;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+    if (line.label !== null) {
+      ctx.fillStyle = NOTE_LABEL;
+      ctx.fillText(line.label, width - ctx.measureText(line.label).width - 6, y - 6);
+    }
+  }
 }
 
 const OUTSIDE_SELECTION = "rgba(0,0,0,0.45)";
@@ -121,6 +144,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
   ctx.font = "11px -apple-system, system-ui, sans-serif";
   ctx.textBaseline = "middle";
   const { minHz, maxHz } = state.view;
+  if (state.noteGrid) drawNoteGrid(ctx, width, height, state.view);
   for (const frequency of axisTicks(minHz, maxHz)) {
     const y = height - ((frequency - minHz) / (maxHz - minHz)) * height;
     const labelY = Math.min(Math.max(y, 8), height - 8);

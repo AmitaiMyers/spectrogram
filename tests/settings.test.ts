@@ -17,8 +17,14 @@ import { encodeWav } from "../src/audio/wav";
 describe("settings", () => {
   it("round-trips through storage and starts from defaults", () => {
     expect(parseStoredSettings(null)).toEqual(DEFAULT_SETTINGS);
-    const custom = { ...DEFAULT_SETTINGS, display: { brightnessDb: 12, rangeDb: 60, view: { minHz: 200, maxHz: 4000 } } };
+    const custom = { ...DEFAULT_SETTINGS, display: { brightnessDb: 12, rangeDb: 60, view: { minHz: 200, maxHz: 4000 }, noteGrid: true } };
     expect(parseStoredSettings(serializeSettings(custom))).toEqual(custom);
+  });
+
+  it("keeps settings saved before the note grid existed", () => {
+    const { noteGrid: _n, ...display } = { ...DEFAULT_SETTINGS.display, brightnessDb: 7 };
+    const stored = JSON.stringify({ version: 2, settings: { ...DEFAULT_SETTINGS, display } });
+    expect(parseStoredSettings(stored).display).toEqual({ ...DEFAULT_SETTINGS.display, brightnessDb: 7, noteGrid: false });
   });
 
   it("starts fresh when the stored format version changed", () => {
@@ -55,8 +61,8 @@ describe("settings", () => {
 
   it("turns brightness and contrast into the drawn loudness window", () => {
     const view = DEFAULT_SETTINGS.display.view;
-    expect(loudnessWindow({ brightnessDb: 0, rangeDb: 90, view })).toEqual({ floorDb: -100, rangeDb: 90 });
-    expect(loudnessWindow({ brightnessDb: 20, rangeDb: 60, view })).toEqual({ floorDb: -90, rangeDb: 60 });
+    expect(loudnessWindow({ brightnessDb: 0, rangeDb: 90, view, noteGrid: false })).toEqual({ floorDb: -100, rangeDb: 90 });
+    expect(loudnessWindow({ brightnessDb: 20, rangeDb: 60, view, noteGrid: false })).toEqual({ floorDb: -90, rangeDb: 60 });
   });
 
   it("computes hop size and compares analysis settings", () => {

@@ -274,6 +274,15 @@ test("selects a time and frequency box, shows its statistics, loops and exports 
   await expect(panel).toBeHidden();
 });
 
+test("toggles the piano-note grid and remembers it", async ({ page }) => {
+  const notes = page.getByRole("button", { name: "Show piano-note grid" });
+  await expect(notes).toHaveAttribute("aria-pressed", "false");
+  await notes.click();
+  await expect(notes).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Show piano-note grid" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
