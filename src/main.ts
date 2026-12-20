@@ -20,7 +20,9 @@ import { drawOverlay } from "./render/overlay";
 import { displayMaxFrequency } from "./render/scale";
 import { QUICK_RANGES, clampView, matchingQuickRange, quickRangeView, type FrequencyView } from "./render/zoom";
 import { WebGLSpectrogram } from "./render/webglSpectrogram";
-import { RecordingStore, type RecordingSummary } from "./storage/recordings";
+import { EMPTY_DETAILS, RecordingStore, displayName, type RecordingSummary } from "./storage/recordings";
+import { composeSpectrogramImage } from "./render/exportImage";
+import { dataUrlToBlob, fileExtension, safeFileName, shareFiles, timestampName } from "./ui/share";
 import { describeView, formatClock, formatDuration, formatRange, formatRecordedAt, zoomDetailHint } from "./ui/format";
 import { createSettingsPanel } from "./ui/settingsPanel";
 import { attachViewGestures } from "./ui/viewGestures";
@@ -43,6 +45,9 @@ const ui = {
   viewTitle: element("view-title", HTMLHeadingElement),
   readout: element("readout", HTMLParagraphElement),
   timeReadout: element("time-readout", HTMLParagraphElement),
+  savedActions: element("saved-actions", HTMLDivElement),
+  shareAudio: element("share-audio", HTMLButtonElement),
+  shareImage: element("share-image", HTMLButtonElement),
   zoomHint: element("zoom-hint", HTMLParagraphElement),
   ranges: element("ranges", HTMLDivElement),
   statusChip: element("status-chip", HTMLSpanElement),
@@ -97,6 +102,8 @@ interface LiveScreen {
 interface SavedScreen {
   kind: "saved";
   recording: RecordingSummary;
+  /** The stored audio file, as recorded or imported, for sharing. */
+  audio: Blob;
   samples: Float32Array<ArrayBuffer>;
   sampleRate: number;
   /** Recording time per image column, or null when the recording is shorter than one analysis window. */
@@ -193,6 +200,8 @@ function render(): void {
     ui.timeReadout.textContent = `${formatSeconds(saved.time.startSec)} to ${formatSeconds(end)} of ${formatSeconds(durationSec)} · drag sideways to scroll`;
   }
   ui.timeReadout.hidden = saved === null;
+  ui.savedActions.hidden = saved === null;
+  ui.shareImage.disabled = saved === null || saved.secondsPerColumn === null || analyzing;
 
   const drawn = screen.kind === "live" || (saved !== null && saved.secondsPerColumn !== null);
   ui.placeholder.hidden = drawn;
@@ -285,18 +294,20 @@ async function stopRecording(): Promise<void> {
   pending = true;
   render();
   const recording: RecordingSummary = {
+    ...EMPTY_DETAILS,
     id: crypto.randomUUID(),
     createdAt: Date.now(),
     durationSeconds: samples.length / deviceRate,
     sampleRate: deviceRate,
     mimeType: "audio/wav",
   };
-  await store.save({ ...recording, audio: encodeWav(samples, deviceRate) });
+  const audio = encodeWav(samples, deviceRate);
+  await store.save({ ...recording, audio });
   await navigator.storage.persist();
   await refreshList();
   pending = false;
   showToast("Saved on this phone", "success");
-  await showSaved(recording, samples, deviceRate);
+  await showSaved(recording, audio, samples, deviceRate);
 }
 
 // ---------- Saved recordings ----------
@@ -321,10 +332,19 @@ async function analyzeSaved(): Promise<void> {
   render();
 }
 
-async function showSaved(recording: RecordingSummary, samples: Float32Array<ArrayBuffer>, sampleRate: number): Promise<void> {
+function recordingTitle(recording: RecordingSummary): string {
+  return displayName(recording, formatRecordedAt);
+}
+
+async function showSaved(
+  recording: RecordingSummary,
+  audio: Blob,
+  samples: Float32Array<ArrayBuffer>,
+  sampleRate: number,
+): Promise<void> {
   const time = initialTime(samples.length / sampleRate, viewWidth());
-  screen = { kind: "saved", recording, samples, sampleRate, secondsPerColumn: null, time };
-  ui.viewTitle.textContent = `${formatRecordedAt(recording.createdAt)} · ${formatDuration(recording.durationSeconds)}`;
+  screen = { kind: "saved", recording, audio, samples, sampleRate, secondsPerColumn: null, time };
+  ui.viewTitle.textContent = `${recordingTitle(recording)} · ${formatDuration(recording.durationSeconds)}`;
   markSelected(recording.id);
   await analyzeSaved();
 }
@@ -338,7 +358,8 @@ async function openRecording(id: string): Promise<void> {
   const recording = await store.get(id);
   const buffer = await decodeRecording(running, recording.audio);
   pending = false;
-  await showSaved(recording, audioBufferToMono(buffer), buffer.sampleRate);
+  const { audio, ...summary } = recording;
+  await showSaved(summary, audio, audioBufferToMono(buffer), buffer.sampleRate);
 }
 
 async function deleteRecording(id: string): Promise<void> {
@@ -370,7 +391,7 @@ async function refreshList(): Promise<void> {
       open.className = "row-button";
       open.dataset.id = recording.id;
       open.append(
-        Object.assign(document.createElement("span"), { textContent: formatRecordedAt(recording.createdAt) }),
+        Object.assign(document.createElement("span"), { textContent: recordingTitle(recording) }),
         Object.assign(document.createElement("span"), {
           className: "duration",
           textContent: formatDuration(recording.durationSeconds),
@@ -381,7 +402,7 @@ async function refreshList(): Promise<void> {
       remove.type = "button";
       remove.className = "delete-button";
       remove.textContent = "✕";
-      remove.setAttribute("aria-label", `Delete recording from ${formatRecordedAt(recording.createdAt)}`);
+      remove.setAttribute("aria-label", `Delete recording ${recordingTitle(recording)}`);
       remove.addEventListener("click", () => void deleteRecording(recording.id));
       item.append(open, remove);
       return item;
@@ -389,6 +410,41 @@ async function refreshList(): Promise<void> {
   );
   markSelected(screen.kind === "saved" ? screen.recording.id : null);
 }
+
+// ---------- Sharing ----------
+
+function savedOnScreen(): SavedScreen {
+  if (screen.kind !== "saved") throw new Error("Open a recording first");
+  return screen;
+}
+
+function fileBaseName(recording: RecordingSummary): string {
+  return safeFileName(recording.name ?? `Spectrogram ${timestampName(recording.createdAt)}`);
+}
+
+function shareAudio(): Promise<void> {
+  const saved = savedOnScreen();
+  const name = `${fileBaseName(saved.recording)}.${fileExtension(saved.audio.type)}`;
+  return shareFiles([new File([saved.audio], name, { type: saved.audio.type })], recordingTitle(saved.recording));
+}
+
+/** Shares the spectrogram exactly as shown, built without awaiting so the share stays inside the tap. */
+function shareImage(): Promise<void> {
+  const saved = savedOnScreen();
+  render();
+  const image = composeSpectrogramImage(
+    ui.spectrogram,
+    ui.overlay,
+    `${recordingTitle(saved.recording)} · ${formatDuration(saved.recording.durationSeconds)}`,
+    `${ui.readout.textContent} · ${ui.timeReadout.textContent!.split(" · ")[0]}`,
+  );
+  const blob = dataUrlToBlob(image.toDataURL("image/png"));
+  const file = new File([blob], `${fileBaseName(saved.recording)}.png`, { type: "image/png" });
+  return shareFiles([file], recordingTitle(saved.recording));
+}
+
+ui.shareAudio.addEventListener("click", () => void shareAudio());
+ui.shareImage.addEventListener("click", () => void shareImage());
 
 // ---------- Playback ----------
 

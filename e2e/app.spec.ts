@@ -196,6 +196,18 @@ test("shows saved recordings at full time detail and scrolls through them", asyn
   await expect(timeReadout).toHaveText(initial!);
 });
 
+test("shares a recording's audio and its spectrogram image", async ({ page }) => {
+  await record(page, 1200);
+  const [audio] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Share audio" }).click()]);
+  expect(audio.suggestedFilename()).toMatch(/^Spectrogram \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.wav$/);
+  expect(await audio.failure()).toBeNull();
+
+  const [image] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Share image" }).click()]);
+  expect(image.suggestedFilename()).toMatch(/\.png$/);
+  expect(await image.failure()).toBeNull();
+  await expect(page.locator("#toast")).not.toHaveAttribute("data-tone", "error");
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
