@@ -78,8 +78,9 @@ test("records with a live spectrogram, saves, and replays", async ({ page }) => 
   await page.locator(".row-button").click();
   await expectSavedDrawn(page);
 
-  page.once("dialog", (dialog) => dialog.accept());
   await page.locator(".delete-button").click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete recording" }).click();
   await expect(page.locator(".row-button")).toHaveCount(0);
   await expect(page.locator("#placeholder")).toBeVisible();
   await expect(page.locator("#toast")).not.toHaveAttribute("data-tone", "error");
@@ -287,6 +288,45 @@ test("toggles the piano-note grid and remembers it", async ({ page }) => {
   await expect(notes).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await expect(page.getByRole("button", { name: "Show piano-note grid" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("organises the library: rename, notes, tags, favorites, search and export all", async ({ page }) => {
+  await page.locator("#import-file").setInputFiles(["e2e/fixtures/tone-1khz.wav"]);
+  await expect(page.locator(".row-button")).toHaveCount(1);
+  await record(page, 800);
+  await expect(page.locator(".row-button")).toHaveCount(2);
+  await expect(page.locator("#storage-usage")).toContainText(/2 recordings · .+ used of/);
+
+  await page.getByRole("button", { name: "Edit details of tone-1khz" }).click();
+  const dialog = page.getByRole("dialog", { name: "Recording details" });
+  await dialog.getByLabel("Name").fill("Test tone");
+  await dialog.getByLabel("Notes").fill("A steady sine for checking the analysis");
+  await dialog.getByLabel("Tags (separated by commas)").fill("reference, sine, reference");
+  await dialog.getByLabel("Favorite").check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".row-button").filter({ hasText: "Test tone" })).toContainText("#reference #sine");
+
+  await page.getByRole("button", { name: "★ Favorites" }).click();
+  await expect(page.locator(".row-button")).toHaveCount(1);
+  await page.getByRole("button", { name: "★ Favorites" }).click();
+  await page.getByLabel("Search recordings").fill("steady");
+  await expect(page.locator(".row-button")).toHaveCount(1);
+  await page.getByLabel("Search recordings").fill("nothing like this");
+  await expect(page.locator("#empty-list")).toHaveText("No recordings match.");
+  await page.getByLabel("Search recordings").fill("");
+
+  await page.getByRole("button", { name: "Export all" }).click();
+  await expect(page.getByRole("button", { name: "Share 3 files" })).toBeVisible();
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.getByRole("button", { name: "Share 3 files" }).click();
+  await expect.poll(() => downloads.length).toBe(3);
+  expect(downloads).toContain("Test tone.wav");
+  expect(downloads).toContain("Spectrogram library.json");
+
+  await page.reload();
+  await expect(page.locator(".star-button[aria-pressed=\"true\"]")).toHaveCount(1);
 });
 
 test("fits the screen without sideways scrolling", async ({ page }) => {

@@ -276,10 +276,33 @@
             hidden
           />
         </div>
+        <div class="library-tools">
+          <input
+            id="library-search"
+            class="search"
+            type="search"
+            placeholder="Search names, notes and tags"
+            aria-label="Search recordings"
+          />
+          <button
+            id="favorites-only"
+            class="chip-button"
+            type="button"
+            aria-pressed="false"
+          >
+            ★ Favorites
+          </button>
+        </div>
         <p id="empty-list" class="muted">
           Your recordings and imported audio files will appear here.
         </p>
         <ul id="recordings" class="recordings"></ul>
+        <div class="library-footer">
+          <p id="storage-usage" class="muted"></p>
+          <button id="export-all" class="chip-button" type="button">
+            Export all
+          </button>
+        </div>
       </section>
     </main>
 
@@ -315,6 +338,42 @@
         <span>Settings</span>
       </button>
     </nav>
+
+    <dialog
+      id="details-dialog"
+      class="details-dialog"
+      aria-labelledby="details-title"
+    >
+      <form id="details-form" method="dialog" class="details-form">
+        <h2 id="details-title">Recording details</h2>
+        <label for="details-name">Name</label>
+        <input id="details-name" type="text" autocomplete="off" />
+        <label for="details-notes">Notes</label>
+        <textarea id="details-notes" rows="3"></textarea>
+        <label for="details-tags">Tags (separated by commas)</label>
+        <input
+          id="details-tags"
+          type="text"
+          autocomplete="off"
+          placeholder="birds, garden"
+        />
+        <label class="checkbox"
+          ><input id="details-favorite" type="checkbox" /> Favorite</label
+        >
+        <div class="details-actions">
+          <button id="details-delete" class="text-button danger" type="button">
+            Delete recording
+          </button>
+          <span class="spacer"></span>
+          <button class="text-button" value="cancel" formnovalidate>
+            Cancel
+          </button>
+          <button id="details-save" class="text-button strong" value="save">
+            Save
+          </button>
+        </div>
+      </form>
+    </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 

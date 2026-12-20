@@ -33,6 +33,7 @@ import { composeSpectrogramImage } from "./render/exportImage";
 import { baseName, dataUrlToBlob, fileExtension, mimeTypeForFile, safeFileName, shareFiles, timestampName } from "./ui/share";
 import { describeView, formatClock, formatDuration, formatRange, formatRecordedAt, zoomDetailHint } from "./ui/format";
 import { createSettingsPanel } from "./ui/settingsPanel";
+import { Library } from "./ui/library";
 import { attachViewGestures } from "./ui/viewGestures";
 import { COLUMNS_PER_SECOND, clampTime, followPlayhead, formatSeconds, initialTime, type TimeWindow } from "./render/timeView";
 
@@ -86,8 +87,6 @@ const ui = {
   playLabel: element("play-label", HTMLSpanElement),
   toast: element("toast", HTMLDivElement),
   installHint: element("install-hint", HTMLParagraphElement),
-  emptyList: element("empty-list", HTMLParagraphElement),
-  recordings: element("recordings", HTMLUListElement),
 };
 
 // ---------- Feedback ----------
@@ -600,53 +599,49 @@ ui.importFile.addEventListener("change", () => {
   void importFiles(files);
 });
 
-async function deleteRecording(id: string): Promise<void> {
-  if (!confirm("Delete this recording? This can't be undone.")) return;
-  if (screen.kind === "saved" && screen.recording.id === id) {
-    stopPlayback();
-    screen = { kind: "empty" };
-    ui.viewTitle.textContent = "Live view";
-    render();
-  }
-  await store.delete(id);
-  await refreshList();
-}
+const library = new Library(
+  {
+    list: element("recordings", HTMLUListElement),
+    empty: element("empty-list", HTMLParagraphElement),
+    search: element("library-search", HTMLInputElement),
+    favoritesOnly: element("favorites-only", HTMLButtonElement),
+    storage: element("storage-usage", HTMLParagraphElement),
+    exportAll: element("export-all", HTMLButtonElement),
+    dialog: element("details-dialog", HTMLDialogElement),
+    form: element("details-form", HTMLFormElement),
+    name: element("details-name", HTMLInputElement),
+    notes: element("details-notes", HTMLTextAreaElement),
+    tags: element("details-tags", HTMLInputElement),
+    favorite: element("details-favorite", HTMLInputElement),
+    deleteButton: element("details-delete", HTMLButtonElement),
+  },
+  store,
+  {
+    open: (id) => void openRecording(id),
+    changed: (recording) => {
+      if (screen.kind !== "saved" || screen.recording.id !== recording.id) return;
+      screen.recording = recording;
+      ui.viewTitle.textContent = `${recordingTitle(recording)} · ${formatDuration(recording.durationSeconds)}`;
+      requestRender();
+    },
+    deleting: (id) => {
+      if (screen.kind !== "saved" || screen.recording.id !== id) return;
+      stopPlayback();
+      screen = { kind: "empty" };
+      ui.viewTitle.textContent = "Live view";
+      render();
+    },
+    title: recordingTitle,
+    duration: formatDuration,
+  },
+);
 
 function markSelected(id: string | null): void {
-  for (const button of ui.recordings.querySelectorAll<HTMLButtonElement>(".row-button")) {
-    button.setAttribute("aria-current", String(button.dataset.id === id));
-  }
+  library.markSelected(id);
 }
 
-async function refreshList(): Promise<void> {
-  const recordings = await store.list();
-  ui.emptyList.hidden = recordings.length > 0;
-  ui.recordings.replaceChildren(
-    ...recordings.map((recording) => {
-      const item = document.createElement("li");
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "row-button";
-      open.dataset.id = recording.id;
-      open.append(
-        Object.assign(document.createElement("span"), { textContent: recordingTitle(recording) }),
-        Object.assign(document.createElement("span"), {
-          className: "duration",
-          textContent: formatDuration(recording.durationSeconds),
-        }),
-      );
-      open.addEventListener("click", () => void openRecording(recording.id));
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "delete-button";
-      remove.textContent = "✕";
-      remove.setAttribute("aria-label", `Delete recording ${recordingTitle(recording)}`);
-      remove.addEventListener("click", () => void deleteRecording(recording.id));
-      item.append(open, remove);
-      return item;
-    }),
-  );
-  markSelected(screen.kind === "saved" ? screen.recording.id : null);
+function refreshList(): Promise<void> {
+  return library.refresh();
 }
 
 // ---------- Sharing ----------
