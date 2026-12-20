@@ -54,14 +54,37 @@ export interface TraceDifference {
   largest: { frequencyHz: number; db: number };
 }
 
-/** Compares `current` with `reference` where both have data inside the range; null if they never overlap. */
+/** Frequency span each point stands for: halfway to its neighbours, and as far again past the ends. */
+function spanOf(trace: TracePoint[], index: number): { lowHz: number; highHz: number } {
+  const point = trace[index]!;
+  const previous = index > 0 ? trace[index - 1]! : null;
+  const next = index < trace.length - 1 ? trace[index + 1]! : null;
+  const lowGap = previous !== null ? point.frequencyHz - previous.frequencyHz : next!.frequencyHz - point.frequencyHz;
+  const highGap = next !== null ? next.frequencyHz - point.frequencyHz : point.frequencyHz - previous!.frequencyHz;
+  return { lowHz: point.frequencyHz - lowGap / 2, highHz: point.frequencyHz + highGap / 2 };
+}
+
+/** Power-averaged level of `trace` over [lowHz, highHz); interpolated at the middle when no point falls inside. */
+function bandLevel(trace: TracePoint[], lowHz: number, highHz: number): number | null {
+  const inside = trace.filter((point) => point.frequencyHz >= lowHz && point.frequencyHz < highHz);
+  if (inside.length === 0) return levelAt(trace, (lowHz + highHz) / 2);
+  return 10 * Math.log10(inside.reduce((sum, point) => sum + powerOf(point.db), 0) / inside.length);
+}
+
+/**
+ * Compares `current` with `reference` where both have data inside the range; null if they never overlap.
+ * The current trace is averaged over each reference point's span, so a reference stored at lower
+ * resolution is compared like with like (a sharp peak is not measured against its own smoothed copy).
+ */
 export function compareTraces(current: TracePoint[], reference: TracePoint[], range: { minHz: number; maxHz: number }): TraceDifference | null {
+  if (reference.length < 2) throw new Error(`A reference needs at least 2 points, got ${reference.length}`);
   const differences: { frequencyHz: number; db: number }[] = [];
-  for (const point of current) {
-    if (point.frequencyHz < range.minHz || point.frequencyHz > range.maxHz) continue;
-    const other = levelAt(reference, point.frequencyHz);
-    if (other !== null) differences.push({ frequencyHz: point.frequencyHz, db: point.db - other });
-  }
+  reference.forEach((point, index) => {
+    if (point.frequencyHz < range.minHz || point.frequencyHz > range.maxHz) return;
+    const span = spanOf(reference, index);
+    const level = bandLevel(current, span.lowHz, span.highHz);
+    if (level !== null) differences.push({ frequencyHz: point.frequencyHz, db: level - point.db });
+  });
   if (differences.length === 0) return null;
   const largest = differences.reduce((best, d) => (Math.abs(d.db) > Math.abs(best.db) ? d : best));
   return { meanDb: differences.reduce((sum, d) => sum + d.db, 0) / differences.length, largest };

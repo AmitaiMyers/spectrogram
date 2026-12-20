@@ -34,7 +34,9 @@ describe("comparing spectra", () => {
     const reference = flat(-50, 0, 4000, 100);
     const current = flat(-44, 0, 4000, 50).map((p) => (p.frequencyHz === 2000 ? { ...p, db: -20 } : p));
     const difference = compareTraces(current, reference, { minHz: 0, maxHz: 4000 })!;
-    expect(difference.largest).toEqual({ frequencyHz: 2000, db: 30 });
+    // The 2000 Hz reference point covers 1950 to 2050 Hz, so the peak is power-averaged with 1950 Hz.
+    expect(difference.largest.frequencyHz).toBe(2000);
+    expect(difference.largest.db).toBeCloseTo(10 * Math.log10((10 ** -4.4 + 10 ** -2) / 2) + 50, 5);
     expect(difference.meanDb).toBeGreaterThan(6);
     expect(compareTraces(current, flat(-50, 5000, 6000, 100), { minHz: 0, maxHz: 4000 })).toBeNull();
   });
@@ -60,3 +62,14 @@ describe("comparing spectra", () => {
     expect(parseReferences(JSON.stringify({ version: 9, references: [] }))).toEqual([]);
   });
 });
+
+describe("comparing a trace with its own stored copy", () => {
+  it("finds no difference even with a sharp peak", () => {
+    const trace = Array.from({ length: 2048 }, (_, bin) => ({ frequencyHz: bin * 10, db: bin === 100 ? -10 : -90 + (bin % 7) }));
+    const stored = downsampleTrace(trace, 512);
+    const difference = compareTraces(trace, stored, { minHz: 0, maxHz: 20480 })!;
+    expect(Math.abs(difference.meanDb)).toBeLessThan(0.01);
+    expect(Math.abs(difference.largest.db)).toBeLessThan(0.01);
+  });
+});
+
