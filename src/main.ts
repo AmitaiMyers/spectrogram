@@ -1002,6 +1002,9 @@ ui.identifyLive.addEventListener("click", () => {
 });
 syncLiveNaming();
 
+// The first release cached a runtime that iPhone cannot run under this name; drop it to free the space.
+void caches.delete("sound-model");
+
 // ---------- Compare with a reference ----------
 
 /** Share of each new live frame in the running average: about a second of memory at typical frame rates. */

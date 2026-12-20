@@ -1,6 +1,10 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { readFileSync } from "node:fs";
+
+// The cache is named after the runtime version, so a phone never reuses a runtime it cached before.
+const SOUND_RUNTIME_VERSION: string = JSON.parse(readFileSync("node_modules/@mediapipe/tasks-audio/package.json", "utf8")).version;
 
 // GitHub Pages serves the site from https://<user>.github.io/spectrogram/
 const BASE_PATH = "/spectrogram/";
@@ -29,14 +33,14 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"],
-        // The sound model (about 27 MB with its runtime) is fetched only when the user first asks to
+        // The sound model (about 11 MB with its runtime) is fetched only when the user first asks to
         // identify sounds, then kept for offline use instead of slowing down every install.
         globIgnores: ["sound-model/**"],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => url.pathname.startsWith(`${BASE_PATH}sound-model/`),
             handler: "CacheFirst",
-            options: { cacheName: "sound-model", expiration: { maxEntries: 8 } },
+            options: { cacheName: `sound-model-${SOUND_RUNTIME_VERSION}`, expiration: { maxEntries: 8 } },
           },
         ],
         navigateFallback: `${BASE_PATH}index.html`,
