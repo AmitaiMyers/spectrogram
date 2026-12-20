@@ -11,10 +11,11 @@ describe("musical notes", () => {
 
   it("finds the nearest note with cents", () => {
     expect(nearestNote(440)).toEqual({ name: "A4", cents: 0, midi: 69 });
-    expect(nearestNote(1000)).toEqual({ name: "B5", cents: -14, midi: 83 });
+    expect(nearestNote(1000)).toEqual({ name: "B5", cents: 21, midi: 83 });
     expect(formatNote(440)).toBe("A4");
     expect(formatNote(445)).toBe("A4 +20¢");
-    expect(formatNote(1000)).toBe("B5 −14¢");
+    expect(formatNote(1000)).toBe("B5 +21¢");
+    expect(formatNote(435)).toBe("A4 −20¢");
     expect(() => midiNumber(0)).toThrow();
   });
 });
