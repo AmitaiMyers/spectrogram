@@ -111,8 +111,10 @@ export function createSettingsPanel(
     ui.panel.hidden = !open;
     document.body.classList.toggle("settings-open", open);
     ui.openButton.setAttribute("aria-expanded", String(open));
-    // Bring the spectrogram and the top of the panel into view together.
-    if (open) window.scrollTo({ top: 0, behavior: "smooth" });
+    if (open) {
+      window.scrollTo({ top: 0 });
+      ui.panel.scrollTop = 0;
+    }
   };
   ui.openButton.addEventListener("click", () => setOpen(ui.panel.hidden === true));
   ui.closeButton.addEventListener("click", () => setOpen(false));
