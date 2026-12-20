@@ -224,6 +224,25 @@ test("imports audio files and analyses them", async ({ page }) => {
   await expect(page.locator(".row-button")).toHaveCount(1);
 });
 
+test("measures frequency, note and level where you tap", async ({ page }) => {
+  await page.locator("#import-file").setInputFiles("e2e/fixtures/tone-1khz.wav");
+  await expectSavedDrawn(page);
+  await page.getByRole("button", { name: "Show 0 to 4 kHz" }).click();
+  const view = page.locator("#view");
+  const box = (await view.boundingBox())!;
+  // 1 kHz sits a quarter of the way up a 0 to 4 kHz view.
+  await view.click({ position: { x: box.width * 0.4, y: box.height * 0.75 } });
+  const card = page.locator("#cursor-card");
+  await expect(card).toBeVisible();
+  await expect(card).toContainText(/(9\d\d|1,0\d\d) Hz/);
+  await expect(card).toContainText("B5");
+  const level = Number((await page.locator("#cursor-text").textContent())!.match(/(-?\d+) dBFS/)![1]);
+  expect(level).toBeGreaterThan(-20);
+
+  await page.getByRole("button", { name: "Remove the measuring cursor" }).click();
+  await expect(card).toBeHidden();
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

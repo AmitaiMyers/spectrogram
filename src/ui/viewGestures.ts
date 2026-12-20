@@ -31,9 +31,16 @@ type PinchAxis = "frequency" | "time";
  * - Two-finger pinch: held up-down zooms frequency, held sideways zooms time.
  * - Mouse wheel: zooms frequency; sideways wheel or Shift+wheel scrolls time;
  *   Ctrl+wheel (also a trackpad pinch) zooms time.
+ * - Tap: `onTap` with the position (0..1 from the left, 0..1 from the bottom), e.g. to measure.
  * - Double-tap: full frequency range and the starting time scale.
+ * Elements marked data-gesture-ignore (such as the measuring card) keep their own taps.
  */
-export function attachViewGestures(element: HTMLElement, frequency: FrequencyTarget, time: TimeTarget): void {
+export function attachViewGestures(
+  element: HTMLElement,
+  frequency: FrequencyTarget,
+  time: TimeTarget,
+  onTap: (x: number, y: number) => void,
+): void {
   const pointers = new Map<number, { x: number; y: number }>();
   let moved = 0;
   let pinchAxis: PinchAxis | null = null;
@@ -44,6 +51,7 @@ export function attachViewGestures(element: HTMLElement, frequency: FrequencyTar
   const horizontalPosition = (clientX: number) => (clientX - rect().left) / rect().width;
 
   element.addEventListener("pointerdown", (event) => {
+    if (event.target instanceof Element && event.target.closest("[data-gesture-ignore]") !== null) return;
     element.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size === 1) moved = 0;
@@ -113,6 +121,7 @@ export function attachViewGestures(element: HTMLElement, frequency: FrequencyTar
       lastTap = null;
     } else {
       lastTap = { time: event.timeStamp, x: event.clientX, y: event.clientY };
+      onTap(horizontalPosition(event.clientX), verticalPosition(event.clientY));
     }
   };
   element.addEventListener("pointerup", release);

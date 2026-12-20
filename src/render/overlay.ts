@@ -11,6 +11,40 @@ export interface OverlayState {
   playhead: number | null;
   /** The visible stretch of a saved recording, or null for the live view. */
   time: { window: TimeWindow; durationSec: number } | null;
+  /** Measuring cursor position (0..1 from left, 0..1 from bottom) and its harmonics' heights. */
+  cursor: { x: number; y: number; harmonics: { multiple: number; y: number }[] } | null;
+}
+
+/** Matches --color-secondary in styles.css. */
+const HARMONIC = "rgba(247,163,92,0.9)";
+const CROSSHAIR = "rgba(255,255,255,0.9)";
+
+function drawCursor(ctx: CanvasRenderingContext2D, width: number, height: number, cursor: NonNullable<OverlayState["cursor"]>): void {
+  const x = Math.round(cursor.x * width) + 0.5;
+  const y = Math.round((1 - cursor.y) * height) + 0.5;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = HARMONIC;
+  for (const harmonic of cursor.harmonics) {
+    const hy = Math.round((1 - harmonic.y) * height) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, hy);
+    ctx.lineTo(width, hy);
+    ctx.stroke();
+    ctx.fillStyle = HARMONIC;
+    ctx.fillText(`×${harmonic.multiple}`, width - 26, hy - 8);
+  }
+  ctx.setLineDash([]);
+  ctx.strokeStyle = CROSSHAIR;
+  ctx.beginPath();
+  ctx.moveTo(x, 0);
+  ctx.lineTo(x, height);
+  ctx.moveTo(0, y);
+  ctx.lineTo(width, y);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, 5, 0, 2 * Math.PI);
+  ctx.stroke();
 }
 
 const LABEL_BACKGROUND = "rgba(0,0,0,0.55)";
@@ -74,6 +108,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
     drawLabel(ctx, `${formatFrequency(frequency)}Hz`, 5, labelY);
   }
   if (state.time !== null) drawTimeAxis(ctx, width, height, state.time);
+  if (state.cursor !== null) drawCursor(ctx, width, height, state.cursor);
 
   if (state.playhead !== null) {
     const x = Math.round(state.playhead * width) + 0.5;

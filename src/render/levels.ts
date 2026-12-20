@@ -18,6 +18,11 @@ export function quantizeDb(db: Float32Array, out: Uint8Array): Uint8Array {
   return out;
 }
 
+/** Loudness a stored level stands for. */
+export function levelToDb(level: number): number {
+  return STORED_MIN_DB + (level / 255) * (STORED_MAX_DB - STORED_MIN_DB);
+}
+
 /** A whole spectrogram: `columns` time slices of `bins` levels, column after column. */
 export interface SpectrogramImage {
   columns: number;

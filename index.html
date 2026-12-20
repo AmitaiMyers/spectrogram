@@ -38,6 +38,17 @@
           <p id="placeholder" class="placeholder">
             <span>Tap <strong>Record</strong> and make a sound</span>
           </p>
+          <div id="cursor-card" class="cursor-card" data-gesture-ignore hidden>
+            <p id="cursor-text" class="cursor-text"></p>
+            <button
+              id="cursor-close"
+              class="cursor-close"
+              type="button"
+              aria-label="Remove the measuring cursor"
+            >
+              ✕
+            </button>
+          </div>
           <div id="busy" class="busy" hidden>
             <span class="spinner" aria-hidden="true"></span
             ><span>Analyzing…</span>
@@ -52,7 +63,8 @@
               aria-label="Frequency range"
             ></div>
             <span class="gesture-hint"
-              >Pinch or drag to zoom and scroll · double-tap to reset</span
+              >Tap to measure · pinch or drag to zoom · double-tap to
+              reset</span
             >
           </div>
           <h2 id="view-title" class="view-title">Live view</h2>

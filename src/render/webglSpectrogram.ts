@@ -123,6 +123,8 @@ export class WebGLSpectrogram {
     | "rangeDb",
     WebGLUniformLocation
   >;
+  /** CPU copy of the texture, for reading values under the measuring cursor. */
+  private levels: Uint8Array = new Uint8Array(0);
   private columns = 0;
 
   /** Time columns in the current texture (the ring size while live). */
@@ -181,6 +183,7 @@ export class WebGLSpectrogram {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.levelsTexture);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.head, this.bins, 1, gl.RED, gl.UNSIGNED_BYTE, levels);
+    this.levels.set(levels, this.head * this.bins);
     this.head = (this.head + 1) % this.columns;
   }
 
@@ -189,6 +192,17 @@ export class WebGLSpectrogram {
       throw new Error(`Image is ${image.columns} x ${image.bins}, GPU allows ${this.maxTextureSize}`);
     }
     this.allocate(image.columns, image.bins, image.levels);
+  }
+
+  /**
+   * Stored level (0..255) at a column counted from the left of the data (oldest first while
+   * live) and a frequency bin, or null when the column is outside the data.
+   */
+  levelAt(column: number, bin: number): number | null {
+    if (!Number.isInteger(column) || !Number.isInteger(bin)) throw new Error("levelAt needs whole column and bin numbers");
+    if (column < 0 || column >= this.columns || bin < 0 || bin >= this.bins) return null;
+    const row = (this.head + column) % this.columns;
+    return this.levels[row * this.bins + bin]!;
   }
 
   /** Resizes the drawing buffer to the canvas' on-screen size. */
@@ -226,6 +240,7 @@ export class WebGLSpectrogram {
     gl.bindTexture(gl.TEXTURE_2D, this.levelsTexture);
     const data = levels ?? new Uint8Array(columns * bins);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, bins, columns, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+    this.levels = data;
     this.columns = columns;
     this.bins = bins;
     this.head = 0;

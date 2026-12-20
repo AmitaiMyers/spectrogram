@@ -15,7 +15,9 @@ import {
 import { StreamingStft } from "./audio/stft";
 import { encodeWav } from "./audio/wav";
 import { buildColormap } from "./render/colormap";
-import { MaxPooler, quantizeDb } from "./render/levels";
+import { MaxPooler, levelToDb, quantizeDb } from "./render/levels";
+import { binForFrequency, harmonicsInView, positionOfFrequency } from "./render/cursor";
+import { formatNote } from "./audio/music";
 import { drawOverlay } from "./render/overlay";
 import { displayMaxFrequency } from "./render/scale";
 import { QUICK_RANGES, clampView, matchingQuickRange, quickRangeView, type FrequencyView } from "./render/zoom";
@@ -50,6 +52,9 @@ const ui = {
   shareImage: element("share-image", HTMLButtonElement),
   importButton: element("import", HTMLButtonElement),
   importFile: element("import-file", HTMLInputElement),
+  cursorCard: element("cursor-card", HTMLDivElement),
+  cursorText: element("cursor-text", HTMLParagraphElement),
+  cursorClose: element("cursor-close", HTMLButtonElement),
   zoomHint: element("zoom-hint", HTMLParagraphElement),
   ranges: element("ranges", HTMLDivElement),
   statusChip: element("status-chip", HTMLSpanElement),
@@ -120,6 +125,17 @@ let screen: Screen = { kind: "empty" };
 let pending = false;
 let analyzing = false;
 let playback: { source: AudioBufferSourceNode; startedAt: number } | null = null;
+
+/**
+ * The measuring cursor. On a saved recording it sticks to a moment in time; on the live
+ * view it stays at one place on screen and reads whatever scrolls under it.
+ */
+interface Cursor {
+  frequencyHz: number;
+  timeSec: number | null;
+  liveX: number | null;
+}
+let cursor: Cursor | null = null;
 
 function onFailure(message: string): void {
   pending = false;
@@ -209,6 +225,7 @@ function render(): void {
   ui.placeholder.hidden = drawn;
   if (!drawn) {
     ui.overlay.getContext("2d")!.clearRect(0, 0, ui.overlay.width, ui.overlay.height);
+    ui.cursorCard.hidden = true;
     return;
   }
   renderer.fitToDisplay();
@@ -223,8 +240,10 @@ function render(): void {
     view,
     playhead: saved === null ? null : playheadPosition(saved),
     time: saved === null ? null : { window: saved.time, durationSec: durationOf(saved) },
+    cursor: cursorOnScreen(view),
   });
   ui.view.setAttribute("aria-label", `Spectrogram, ${ui.viewTitle.textContent}, ${formatRange(view)}`);
+  renderCursorCard(view, analysisRate / 2);
 }
 
 function syncControls(): void {
@@ -253,6 +272,69 @@ function nextPaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 }
 
+// ---------- Measuring cursor ----------
+
+/** Cursor x (0..1 across the view), or null when its moment is scrolled off screen. */
+function cursorX(at: Cursor): number | null {
+  if (at.liveX !== null) return at.liveX;
+  if (screen.kind !== "saved" || at.timeSec === null) return null;
+  const x = (at.timeSec - screen.time.startSec) / screen.time.spanSec;
+  return x >= 0 && x <= 1 ? x : null;
+}
+
+function cursorOnScreen(view: FrequencyView): { x: number; y: number; harmonics: { multiple: number; y: number }[] } | null {
+  if (cursor === null) return null;
+  const x = cursorX(cursor);
+  const y = positionOfFrequency(cursor.frequencyHz, view);
+  if (x === null || y < 0 || y > 1) return null;
+  const harmonics = harmonicsInView(cursor.frequencyHz, view).map((h) => ({ multiple: h.multiple, y: positionOfFrequency(h.frequency, view) }));
+  return { x, y, harmonics };
+}
+
+/** Stored loudness under the cursor, in dBFS, or null where there is no data. */
+function cursorLevelDb(at: Cursor, x: number, nyquist: number): number | null {
+  const { firstColumn, visibleColumns: span } = visibleColumns();
+  const column = Math.floor(firstColumn + x * span);
+  const level = renderer.levelAt(column, binForFrequency(at.frequencyHz, nyquist, settings.analysis.fftSize / 2));
+  return level === null ? null : levelToDb(level);
+}
+
+function renderCursorCard(view: FrequencyView, nyquist: number): void {
+  const onScreen = cursorOnScreen(view);
+  ui.cursorCard.hidden = cursor === null || onScreen === null;
+  if (cursor === null || onScreen === null) return;
+  const level = cursorLevelDb(cursor, onScreen.x, nyquist);
+  const levelText = level === null ? "no data" : `${Math.round(level)} dBFS`;
+  const when = cursor.timeSec === null ? "live" : formatSeconds(cursor.timeSec);
+  ui.cursorText.textContent = `${Math.round(cursor.frequencyHz).toLocaleString()} Hz · ${formatNote(cursor.frequencyHz)}\n${levelText} · ${when}`;
+  ui.cursorCard.setAttribute("aria-label", `Measuring: ${ui.cursorText.textContent}`);
+  // Keep the card beside the crosshair, flipping sides near the edges.
+  const width = ui.view.clientWidth;
+  const height = ui.view.clientHeight;
+  const cardWidth = ui.cursorCard.offsetWidth;
+  const cardHeight = ui.cursorCard.offsetHeight;
+  const px = onScreen.x * width;
+  const py = (1 - onScreen.y) * height;
+  ui.cursorCard.style.left = `${px + 12 + cardWidth > width ? Math.max(px - 12 - cardWidth, 4) : px + 12}px`;
+  ui.cursorCard.style.top = `${py + 12 + cardHeight > height ? Math.max(py - 12 - cardHeight, 4) : py + 12}px`;
+}
+
+function placeCursor(x: number, y: number): void {
+  const drawn = screen.kind === "live" || (screen.kind === "saved" && screen.secondsPerColumn !== null);
+  if (!drawn) return;
+  const frequencyHz = currentView().view.minHz + y * (currentView().view.maxHz - currentView().view.minHz);
+  cursor =
+    screen.kind === "saved"
+      ? { frequencyHz, timeSec: screen.time.startSec + x * screen.time.spanSec, liveX: null }
+      : { frequencyHz, timeSec: null, liveX: x };
+  requestRender();
+}
+
+ui.cursorClose.addEventListener("click", () => {
+  cursor = null;
+  requestRender();
+});
+
 // ---------- Live recording ----------
 
 function startLiveAnalysis(): StreamingStft {
@@ -277,6 +359,7 @@ async function startRecording(): Promise<void> {
     requestRender();
   });
   screen = { kind: "live", capture, stft: startLiveAnalysis(), startedAt: performance.now() };
+  cursor = null;
   pending = false;
   ui.viewTitle.textContent = "Live view";
   markSelected(null);
@@ -346,6 +429,7 @@ async function showSaved(
 ): Promise<void> {
   const time = initialTime(samples.length / sampleRate, viewWidth());
   screen = { kind: "saved", recording, audio, samples, sampleRate, secondsPerColumn: null, time };
+  cursor = null;
   ui.viewTitle.textContent = `${recordingTitle(recording)} · ${formatDuration(recording.durationSeconds)}`;
   markSelected(recording.id);
   await analyzeSaved();
@@ -600,6 +684,7 @@ attachViewGestures(
       requestRender();
     },
   },
+  placeCursor,
 );
 
 // ---------- Wiring ----------
