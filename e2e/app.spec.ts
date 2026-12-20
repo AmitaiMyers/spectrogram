@@ -230,8 +230,9 @@ test("measures frequency, note and level where you tap", async ({ page }) => {
   await page.getByRole("button", { name: "Show 0 to 4 kHz" }).click();
   const view = page.locator("#view");
   const box = (await view.boundingBox())!;
-  // 1 kHz sits a quarter of the way up a 0 to 4 kHz view.
-  await view.click({ position: { x: box.width * 0.4, y: box.height * 0.75 } });
+  // 1 kHz sits a quarter of the way up a 0 to 4 kHz view; at 50 columns a second,
+  // 35 px from the left is 0.7 s into the 1.5 s file.
+  await view.click({ position: { x: 35, y: box.height * 0.75 } });
   const card = page.locator("#cursor-card");
   await expect(card).toBeVisible();
   await expect(card).toContainText(/(9\d\d|1,0\d\d) Hz/);
