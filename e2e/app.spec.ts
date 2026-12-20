@@ -380,6 +380,26 @@ test("pins a reference spectrum and compares recordings and live sound with it",
   await expect(page.getByLabel("Compare with")).toContainText("No references yet");
 });
 
+test("identifies sounds in a recording and names live sound", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.locator("#import-file").setInputFiles("e2e/fixtures/tone-1khz.wav");
+  await expectSavedDrawn(page);
+  await page.getByRole("button", { name: "Identify sounds" }).click();
+  const note = page.locator("#sounds-note");
+  await expect(note).toContainText(/found/, { timeout: 90_000 });
+  console.log(`Tone fixture: ${await note.textContent()} ${await page.locator("#sound-list").textContent()}`);
+  await expect(page.locator("#busy")).toBeHidden();
+  await page.getByRole("button", { name: "Hide" }).click();
+  await expect(page.locator("#sounds-panel")).toBeHidden();
+
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await page.getByRole("button", { name: "Name sounds" }).click();
+  await expect(page.locator("#meter-sound")).toContainText("Hearing:", { timeout: 20_000 });
+  console.log(`Fake microphone: ${await page.locator("#meter-sound").textContent()}`);
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await expectSavedDrawn(page);
+});
+
 test("fits the screen without sideways scrolling", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

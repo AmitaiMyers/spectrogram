@@ -39,6 +39,9 @@ import { describeView, formatClock, formatDuration, formatRange, formatRecordedA
 import { createSettingsPanel } from "./ui/settingsPanel";
 import { Library } from "./ui/library";
 import { attachViewGestures } from "./ui/viewGestures";
+import { MIN_EVENT_SCORE, describeLabel, groupEvents, topLabel, type SoundEvent } from "./analysis/soundEvents";
+import { CLASSIFIER_WINDOW_SEC, SoundClassifier } from "./audio/soundClassifier";
+import { RecentSamples } from "./audio/recentSamples";
 import { COLUMNS_PER_SECOND, clampTime, followPlayhead, formatSeconds, initialTime, type TimeWindow } from "./render/timeView";
 
 registerSW({ immediate: true });
@@ -55,6 +58,14 @@ const ui = {
   overlay: element("overlay", HTMLCanvasElement),
   placeholder: element("placeholder", HTMLParagraphElement),
   busy: element("busy", HTMLDivElement),
+  busyText: element("busy-text", HTMLSpanElement),
+  identifySaved: element("identify-saved", HTMLButtonElement),
+  identifyLive: element("identify-live", HTMLButtonElement),
+  meterSound: element("meter-sound", HTMLSpanElement),
+  soundsPanel: element("sounds-panel", HTMLElement),
+  soundsNote: element("sounds-note", HTMLParagraphElement),
+  soundsClear: element("sounds-clear", HTMLButtonElement),
+  soundList: element("sound-list", HTMLOListElement),
   viewTitle: element("view-title", HTMLHeadingElement),
   readout: element("readout", HTMLParagraphElement),
   timeReadout: element("time-readout", HTMLParagraphElement),
@@ -148,6 +159,10 @@ interface LiveScreen {
   average: SpectrumAverager;
   /** Loudest frequency in the newest frame. */
   dominant: { frequencyHz: number; db: number } | null;
+  /** The last classifier window's worth of audio, for naming what is heard now. */
+  recent: RecentSamples;
+  /** When the live sound was last named (performance.now() ms). */
+  namedAt: number;
 }
 interface SavedScreen {
   kind: "saved";
@@ -165,6 +180,8 @@ interface SavedScreen {
   selectionClip: Blob | null;
   /** The visible stretch of the recording. */
   time: TimeWindow;
+  /** Sounds the classifier named, or null before "Identify sounds" (or after Hide). */
+  sounds: SoundEvent[] | null;
 }
 type Screen = { kind: "empty" } | LiveScreen | SavedScreen;
 
@@ -172,6 +189,8 @@ let screen: Screen = { kind: "empty" };
 /** True while a tap's work (starting, saving, opening) is running. */
 let pending = false;
 let analyzing = false;
+/** What the busy overlay says while `analyzing`. */
+let busyText = "Analyzing…";
 interface Playback {
   source: AudioBufferSourceNode;
   startedAt: number;
@@ -272,6 +291,7 @@ function render(): void {
   for (const button of rangeButtons) button.setAttribute("aria-pressed", String(button.dataset.range === rangeId));
   ui.noteGrid.setAttribute("aria-pressed", String(settings.display.noteGrid));
   ui.busy.hidden = !analyzing;
+  ui.busyText.textContent = busyText;
   syncControls();
   renderMeter(screen.kind === "live" ? screen : null);
 
@@ -289,6 +309,7 @@ function render(): void {
   ui.selectMode.disabled = saved === null || saved.image === null;
   renderSelectionPanel(saved);
   renderMarkerList(saved);
+  renderSounds(saved);
   renderCompare(saved);
   ui.shareImage.disabled = saved === null || saved.secondsPerColumn === null || analyzing;
 
@@ -314,6 +335,7 @@ function render(): void {
     cursor: cursorOnScreen(view),
     noteGrid: settings.display.noteGrid,
     markers: saved === null ? [] : markersOnScreen(saved),
+    sounds: saved === null ? [] : soundsOnScreen(saved),
     selection: saved === null || saved.selection === null ? null : selectionBox(saved, saved.selection, view),
   });
   ui.view.setAttribute("aria-label", `Spectrogram, ${ui.viewTitle.textContent}, ${formatRange(view)}`);
@@ -467,12 +489,25 @@ async function startRecording(): Promise<void> {
     if (screen.kind !== "live") return;
     screen.meter.push(samples, performance.now());
     screen.stft.push(samples);
+    screen.recent.push(samples);
     requestRender();
   });
-  screen = { kind: "live", capture, stft: startLiveAnalysis(), startedAt: performance.now(), meter: new LevelMeter(), markers: [], average: new SpectrumAverager(LIVE_AVERAGE_SMOOTHING), dominant: null };
+  screen = {
+    kind: "live",
+    capture,
+    stft: startLiveAnalysis(),
+    startedAt: performance.now(),
+    meter: new LevelMeter(),
+    markers: [],
+    average: new SpectrumAverager(LIVE_AVERAGE_SMOOTHING),
+    dominant: null,
+    recent: new RecentSamples(Math.ceil(CLASSIFIER_WINDOW_SEC * deviceRate)),
+    namedAt: 0,
+  };
   cursor = null;
   pending = false;
   ui.viewTitle.textContent = "Recording";
+  if (namingLive) ui.meterSound.textContent = "Listening…";
   markSelected(null);
   render();
 }
@@ -514,6 +549,7 @@ async function analyzeSaved(): Promise<void> {
   if (screen.kind !== "saved") throw new Error("No saved recording on screen");
   const shown = screen;
   analyzing = true;
+  busyText = "Analyzing…";
   render();
   await nextPaint();
   if (canAnalyze(shown.samples.length, settings.analysis)) {
@@ -554,6 +590,7 @@ async function showSaved(
     selection: null,
     selectionClip: null,
     time,
+    sounds: null,
   };
   cursor = null;
   ui.viewTitle.textContent = `${recordingTitle(recording)} · ${formatDuration(recording.durationSeconds)}`;
@@ -812,6 +849,149 @@ ui.markLive.addEventListener("click", () => {
   screen.markers = addMarker(screen.markers, timeSec, crypto.randomUUID());
   showToast(`Marked ${formatClock(timeSec)}`, "success");
 });
+
+// ---------- Identify sounds ----------
+
+/** Loaded once, on the first tap that needs it (the first load downloads the model). */
+let classifierLoad: Promise<SoundClassifier> | null = null;
+let classifier: SoundClassifier | null = null;
+/** Set by "Name sounds": the live view then names what it hears about once a second. */
+let namingLive = false;
+const LIVE_NAMING_INTERVAL_MS = 1000;
+
+function loadClassifier(): Promise<SoundClassifier> {
+  if (classifierLoad === null) {
+    classifierLoad = SoundClassifier.load(import.meta.env.BASE_URL).then((loaded) => {
+      classifier = loaded;
+      return loaded;
+    });
+    // A failed load (e.g. offline before the first download) may be retried with the next tap.
+    classifierLoad.catch(() => {
+      classifierLoad = null;
+    });
+  }
+  return classifierLoad;
+}
+
+const MODEL_LOAD_FAILED = "Couldn't load the sound model. The first use needs an internet connection.";
+
+async function identifySaved(saved: SavedScreen): Promise<void> {
+  analyzing = true;
+  busyText = classifier === null ? "Loading the sound model…" : "Identifying sounds…";
+  render();
+  const loaded = await loadClassifier().catch(() => null);
+  if (loaded === null) {
+    onFailure(MODEL_LOAD_FAILED);
+    requestRender();
+    return;
+  }
+  const chunks = await loaded.classifyRecording(
+    saved.samples,
+    saved.sampleRate,
+    (share) => {
+      busyText = `Identifying sounds… ${Math.round(share * 100)}%`;
+      ui.busyText.textContent = busyText;
+    },
+    nextPaint,
+  );
+  saved.sounds = groupEvents(chunks, MIN_EVENT_SCORE);
+  analyzing = false;
+  render();
+}
+
+function soundTitle(event: SoundEvent): string {
+  return describeLabel({ label: event.label, score: event.score });
+}
+
+function soundsOnScreen(saved: SavedScreen): { x0: number; x1: number; title: string }[] {
+  if (saved.sounds === null) return [];
+  return saved.sounds
+    .map((event) => ({
+      x0: (event.startSec - saved.time.startSec) / saved.time.spanSec,
+      x1: (event.endSec - saved.time.startSec) / saved.time.spanSec,
+      title: event.label,
+    }))
+    .filter((event) => event.x1 > 0 && event.x0 < 1);
+}
+
+/** Rebuilds the list only when the events change. */
+let shownSounds: SoundEvent[] | null = null;
+
+function renderSounds(saved: SavedScreen | null): void {
+  const sounds = saved === null ? null : saved.sounds;
+  ui.soundsPanel.hidden = sounds === null;
+  ui.identifySaved.disabled = saved === null || analyzing || pending;
+  if (sounds === shownSounds || saved === null || sounds === null) return;
+  shownSounds = sounds;
+  ui.soundsNote.textContent =
+    sounds.length === 0
+      ? "No clear sounds found. Quiet or unusual sounds may not be named."
+      : `${sounds.length} found. Names are the model's best guess, with its confidence.`;
+  ui.soundList.replaceChildren(
+    ...sounds.map((event) => {
+      const item = document.createElement("li");
+      const when = `${formatSeconds(event.startSec)}`;
+      const play = Object.assign(document.createElement("button"), {
+        type: "button",
+        className: "chip-button sound-time",
+        textContent: `▶ ${when}`,
+      });
+      play.setAttribute("aria-label", `Play ${event.label} from ${when}`);
+      play.addEventListener("click", () => void startPlayback(null, event.startSec));
+      const name = Object.assign(document.createElement("span"), { className: "sound-name", textContent: soundTitle(event) });
+      const select = Object.assign(document.createElement("button"), { type: "button", className: "chip-button", textContent: "Select" });
+      select.setAttribute("aria-label", `Select ${event.label} at ${when}`);
+      select.addEventListener("click", () => {
+        saved.time = { ...saved.time, startSec: Math.max(0, event.startSec - saved.time.spanSec * 0.1) };
+        setSelection(saved, { startSec: event.startSec, endSec: event.endSec, minHz: 0, maxHz: currentView().limitHz });
+      });
+      item.append(play, name, select);
+      return item;
+    }),
+  );
+}
+
+function nameLiveSound(live: LiveScreen): void {
+  if (!namingLive || classifier === null || !live.recent.full) return;
+  const now = performance.now();
+  if (now - live.namedAt < LIVE_NAMING_INTERVAL_MS) return;
+  live.namedAt = now;
+  const chunks = classifier.classify(live.recent.latest(), deviceRate);
+  const newest = chunks[chunks.length - 1];
+  if (newest === undefined) throw new Error("The classifier named nothing for a full window of audio");
+  const best = topLabel(newest, MIN_EVENT_SCORE);
+  ui.meterSound.textContent = best === null ? "Hearing: nothing clear" : `Hearing: ${describeLabel(best)}`;
+}
+
+function syncLiveNaming(): void {
+  ui.identifyLive.hidden = namingLive;
+  if (!namingLive) ui.meterSound.textContent = "";
+}
+
+ui.identifySaved.addEventListener("click", () => void identifySaved(savedOnScreen()));
+ui.soundsClear.addEventListener("click", () => {
+  const saved = savedOnScreen();
+  saved.sounds = null;
+  requestRender();
+});
+ui.identifyLive.addEventListener("click", () => {
+  ui.meterSound.textContent = classifier === null ? "Loading the sound model…" : "Listening…";
+  ui.identifyLive.disabled = true;
+  void loadClassifier().then(
+    () => {
+      namingLive = true;
+      ui.identifyLive.disabled = false;
+      ui.meterSound.textContent = "Listening…";
+      syncLiveNaming();
+    },
+    () => {
+      ui.identifyLive.disabled = false;
+      ui.meterSound.textContent = "";
+      showToast(MODEL_LOAD_FAILED, "error");
+    },
+  );
+});
+syncLiveNaming();
 
 // ---------- Compare with a reference ----------
 
@@ -1103,6 +1283,7 @@ window.setInterval(() => {
   if (screen.kind !== "live") return;
   syncControls();
   renderMeter(screen);
+  nameLiveSound(screen);
 }, 250);
 
 ui.installHint.hidden = window.matchMedia("(display-mode: standalone)").matches;

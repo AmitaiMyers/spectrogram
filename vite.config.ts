@@ -29,6 +29,16 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"],
+        // The sound model (about 27 MB with its runtime) is fetched only when the user first asks to
+        // identify sounds, then kept for offline use instead of slowing down every install.
+        globIgnores: ["sound-model/**"],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith(`${BASE_PATH}sound-model/`),
+            handler: "CacheFirst",
+            options: { cacheName: "sound-model", expiration: { maxEntries: 8 } },
+          },
+        ],
         navigateFallback: `${BASE_PATH}index.html`,
         // Activate a new version right away instead of waiting for every open copy of the app to close.
         skipWaiting: true,

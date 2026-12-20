@@ -48,9 +48,20 @@ src/ui/         settings sheet, formatting
 src/main.ts     UI wiring
 ```
 
-Both the live view and saved recordings produce the same dB spectrum frames, so a
-sound detection / identification stage can subscribe to `StreamingStft` frames
-without touching the renderer.
+Both the live view and saved recordings produce the same dB spectrum frames from `StreamingStft`.
+
+## Identifying sounds
+
+"Identify sounds" (saved recordings) and "Name sounds" (live) run
+[YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet), Google's
+AudioSet classifier with 521 everyday sound classes, on the phone through
+[MediaPipe Tasks Audio](https://ai.google.dev/edge/mediapipe/solutions/audio/audio_classifier/web_js).
+Both are Apache-2.0 licensed. The model (`public/sound-model/yamnet.tflite`) and the WebAssembly
+runtime (copied from `node_modules` by `scripts/copy-sound-runtime.mjs` before dev and build) are
+served by this app. They are downloaded on first use only and then cached for offline use.
+
+`src/audio/soundClassifier.ts` labels each 0.975 s window; `src/analysis/soundEvents.ts` joins
+neighbouring windows with the same confident label into events shown on the spectrogram.
 
 ## Develop
 

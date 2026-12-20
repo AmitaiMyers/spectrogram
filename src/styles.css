@@ -12,6 +12,8 @@
   --color-secondary: #f7a35c;
   --color-record: #ff4d5e;
   --color-success: #4ade80;
+  /* Sounds named by the classifier. */
+  --color-sound: #5eead4;
   --color-danger: #ff6b7a;
 
   --font:
@@ -459,148 +461,6 @@ input {
 }
 
 @media (max-width: 520px) {
-  .action-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
-  }
-
-  .chip-button {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  .chip-button:disabled {
-    opacity: 0.4;
-  }
-
-  .chip-icon {
-    width: 16px;
-    height: 16px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .chip-button[aria-pressed="true"] .chip-icon {
-    stroke: var(--color-primary);
-  }
-
-  .compare-panel {
-    margin-bottom: var(--space-3);
-    padding: var(--space-3);
-    border: 1px solid rgba(247, 163, 92, 0.35);
-    border-radius: var(--radius-md);
-    background: var(--color-bg);
-    animation: rise-in var(--duration-base) var(--ease);
-  }
-
-  .compare-panel[hidden] {
-    display: none;
-  }
-
-  .compare-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin-bottom: var(--space-2);
-    font-size: var(--text-sm);
-    color: var(--color-text-muted);
-  }
-
-  .compare-head select {
-    flex: 1;
-    min-width: 0;
-    min-height: 36px;
-  }
-
-  .marker-list {
-    list-style: none;
-    margin: var(--space-3) 0 0;
-    padding: 0;
-    display: grid;
-    gap: var(--space-1);
-  }
-
-  .marker-list[hidden] {
-    display: none;
-  }
-
-  .marker-list li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .marker-time {
-    flex: none;
-    color: var(--color-secondary);
-    border-color: rgba(247, 163, 92, 0.4);
-  }
-
-  .marker-label {
-    flex: 1;
-    min-width: 0;
-    min-height: 36px;
-    padding: 0 var(--space-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface-raised);
-  }
-
-  .marker-remove {
-    min-width: 36px;
-    min-height: 36px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--color-text-muted);
-    cursor: pointer;
-  }
-
-  .selection-panel {
-    margin-top: var(--space-3);
-    padding: var(--space-3);
-    border: 1px solid rgba(94, 231, 255, 0.35);
-    border-radius: var(--radius-md);
-    background: var(--color-bg);
-    animation: rise-in var(--duration-base) var(--ease);
-  }
-
-  .selection-panel[hidden] {
-    display: none;
-  }
-
-  .selection-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .selection-head h3 {
-    margin: 0;
-    font-size: var(--text-md);
-    font-weight: 600;
-  }
-
-  .selection-stats {
-    margin: var(--space-1) 0 var(--space-2);
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
-    white-space: pre-line;
-  }
-
-  .selection-chart {
-    display: block;
-    width: 100%;
-    height: 120px;
-  }
-
   .gesture-hint {
     display: none;
   }
@@ -1135,6 +995,8 @@ body.settings-open #saved-actions,
 body.settings-open #selection-panel,
 body.settings-open #compare-panel,
 body.settings-open #marker-list,
+body.settings-open #sounds-panel,
+body.settings-open .meter-sound,
 body.settings-open .meter-text,
 body.settings-open .meter-dominant {
   display: none;
@@ -1350,4 +1212,51 @@ input[type="range"] {
 
 .toast {
   --rise-x: -50%;
+}
+
+/* Sounds named by the classifier: teal, so they never read as markers (amber) or the selection (cyan). */
+.sounds-panel {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  animation: rise-in var(--duration-base) var(--ease);
+}
+
+.sounds-panel[hidden] {
+  display: none;
+}
+
+.sound-time {
+  flex: none;
+  color: var(--color-sound);
+  border-color: rgba(94, 234, 212, 0.4);
+}
+
+.sound-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
+
+.meter-sound {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  min-height: 36px;
+  color: var(--color-sound);
+  font-size: var(--text-sm);
+}
+
+.meter-sound span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

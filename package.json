@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "description": "iPhone PWA: record sound and show its spectrogram",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "dev": "node scripts/copy-sound-runtime.mjs && vite",
+    "build": "node scripts/copy-sound-runtime.mjs && tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test",
@@ -22,5 +22,8 @@
     "vitest": "^5.1.2"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@mediapipe/tasks-audio": "^1.5.0"
+  }
 }

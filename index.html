@@ -51,7 +51,7 @@
           </div>
           <div id="busy" class="busy" hidden>
             <span class="spinner" aria-hidden="true"></span
-            ><span>Analyzing…</span>
+            ><span id="busy-text">Analyzing…</span>
           </div>
         </div>
         <div class="view-meta">
@@ -138,6 +138,12 @@
               <div id="meter-hold" class="meter-hold"></div>
             </div>
             <p id="meter-text" class="meter-text"></p>
+            <div class="meter-sound">
+              <span id="meter-sound" aria-live="polite"></span>
+              <button id="identify-live" class="chip-button" type="button">
+                Name sounds
+              </button>
+            </div>
           </div>
           <h2 id="view-title" class="view-title">Live view</h2>
           <div id="saved-actions" class="action-row" hidden>
@@ -164,6 +170,12 @@
             >
               + Mark
             </button>
+            <button id="identify-saved" class="chip-button" type="button">
+              <svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12h2l2-6 4 12 3-9 2 3h5" />
+              </svg>
+              Identify sounds
+            </button>
             <button
               id="select-mode"
               class="chip-button"
@@ -182,6 +194,20 @@
             aria-label="Markers"
             hidden
           ></ol>
+          <section id="sounds-panel" class="sounds-panel" hidden>
+            <div class="selection-head">
+              <h3>Sounds found</h3>
+              <button id="sounds-clear" class="text-button" type="button">
+                Hide
+              </button>
+            </div>
+            <p id="sounds-note" class="selection-stats"></p>
+            <ol
+              id="sound-list"
+              class="marker-list"
+              aria-label="Sounds found"
+            ></ol>
+          </section>
           <div id="selection-panel" class="selection-panel" hidden>
             <div class="selection-head">
               <h3>Selection</h3>

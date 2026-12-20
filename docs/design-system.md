@@ -19,6 +19,7 @@ pale yellow) sets the tone; UI colours are taken from the same family.
 | `--color-secondary` | #F7A35C | preset highlight, secondary emphasis |
 | `--color-record` | #FF4D5E | record action |
 | `--color-success` | #4ADE80 | "Saved" feedback |
+| `--color-sound` | #5EEAD4 | Sounds named by the classifier (event bars, "Sounds found", live label) |
 | `--color-danger` | #FF6B7A | errors, delete |
 
 ## Typography

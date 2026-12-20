@@ -16,6 +16,8 @@ export interface OverlayState {
   cursor: { x: number; y: number; harmonics: { multiple: number; y: number }[] } | null;
   /** Markers on screen: x from the left (0..1) and their titles. */
   markers: { x: number; title: string }[];
+  /** Named sounds overlapping the screen: start and end (0..1 from the left, may run past either edge). */
+  sounds: { x0: number; x1: number; title: string }[];
   /** Piano-note lines instead of the Hz grid. */
   noteGrid: boolean;
   /** Selection box in view fractions (x from left, y from bottom), possibly partly off screen. */
@@ -38,6 +40,24 @@ function drawMarkers(ctx: CanvasRenderingContext2D, width: number, height: numbe
     ctx.fillRect(x, 0, labelWidth, 15);
     ctx.fillStyle = "#1a1208";
     ctx.fillText(marker.title, x + 4, 8, labelWidth - 8);
+  }
+}
+
+/** Matches --color-sound in styles.css. */
+const SOUND = "rgba(94,234,212,0.85)";
+/** Sound bars sit in a row under the marker labels. */
+const SOUND_ROW_TOP = 17;
+const SOUND_ROW_HEIGHT = 15;
+
+function drawSounds(ctx: CanvasRenderingContext2D, width: number, sounds: OverlayState["sounds"]): void {
+  for (const sound of sounds) {
+    const left = Math.max(0, sound.x0 * width);
+    const right = Math.min(width, sound.x1 * width);
+    const barWidth = Math.max(right - left - 1, 2);
+    ctx.fillStyle = SOUND;
+    ctx.fillRect(left, SOUND_ROW_TOP, barWidth, SOUND_ROW_HEIGHT);
+    ctx.fillStyle = "#06201c";
+    if (barWidth > 16) ctx.fillText(sound.title, left + 4, SOUND_ROW_TOP + SOUND_ROW_HEIGHT / 2, barWidth - 8);
   }
 }
 
@@ -178,6 +198,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, state: OverlayState): voi
   }
   if (state.selection !== null) drawSelection(ctx, width, height, state.selection);
   if (state.time !== null) drawTimeAxis(ctx, width, height, state.time);
+  drawSounds(ctx, width, state.sounds);
   drawMarkers(ctx, width, height, state.markers);
   if (state.cursor !== null) drawCursor(ctx, width, height, state.cursor);
 
